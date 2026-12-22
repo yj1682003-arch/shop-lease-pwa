@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.0.1）</title>
+  <title>智慧店面租賃管理（v6.0.2）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -535,7 +535,7 @@
 <body>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.0.1</span>
+    <span class="ver-pill">v6.0.2</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -734,9 +734,12 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.0.1</span>
+          <span>版本</span><span>v6.0.2</span>
           <span>資料庫版本</span><span>v1</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
+        </div>
+        <div class="detail" style="margin-top:10px;">
+          本次更新（v6.0.2）：以 v6.0.1 為基礎增量加入收款方式與匯款證明照片附件、催繳紀錄欄位分離（通知內容／租客回覆）、押金四種異動細分與待退餘額／證明附件、租約續約流程、租金調整機制（僅套用新月份）。不含獨立預收款退款功能。
         </div>
       </div>
     </div>
@@ -774,7 +777,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.0.1';
+  const APP_VERSION = 'v6.0.2';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 1;
@@ -1028,6 +1031,7 @@
    * IndexedDB 核心
    * ========================================================= */
   let _db = null;
+  const _dbs = new Map();
   function openDB(dbName = DB_NAME) {
     if (_dbs.has(dbName)) return Promise.resolve(_dbs.get(dbName));
     return new Promise((resolve, reject) => {
@@ -1058,7 +1062,6 @@
       req.onerror = () => reject(req.error);
     });
   }
-  const _dbs = new Map();
   function closeDB(dbName = DB_NAME) { const d = _dbs.get(dbName); if (d) { d.close(); _dbs.delete(dbName); } if (dbName === DB_NAME) _db = null; }
   function resetDB(dbName = DB_NAME) {
     closeDB(dbName);
@@ -1291,8 +1294,11 @@
   }
 
   /* =========================================================
-   * 步驟 1 財務引擎（保留）
+   * 財務引擎（保留 v6.0.1 核心並增量支援 v6.0.2 五項功能）
    * ========================================================= */
+  const PAY_METHOD_LABEL = { transfer: '匯款／轉帳', cash: '現金', other: '其他' };
+  const DEP_KIND_LABEL = { receive: '收取押金', refund: '退還押金', offset_rent: '扣抵租金', deduct_damage: '損害／其他扣款' };
+
   async function createProperty(data, dbName = DB_NAME) {
     const code = (data.code || '').trim();
     if (!code) throw new Error('店面代號必填');
@@ -1308,7 +1314,7 @@
     return putWithAudit('tenants', { kind: data.kind || 'person', name, tax_id: taxId || null, contact_name: data.contact_name || '', phone: data.phone || '', email: data.email || '', line_id: data.line_id || '', mailing_address: data.mailing_address || '', notes: data.notes || '' }, 'INSERT', null, dbName);
   }
   async function createLease(data, dbName = DB_NAME) {
-    const { property_id, tenant_id, start_date, end_date, billing_from, billing_day, monthly_rent, deposit_agreed, status = 'active' } = data;
+    const { property_id, tenant_id, start_date, end_date, billing_from, billing_day, monthly_rent, deposit_agreed, status = 'active', previous_lease_id = null } = data;
     const activeStatuses = ['active', 'terminating', 'ended'];
     if (activeStatuses.includes(status)) {
       const existing = (await getAll('leases', dbName)).filter((l) => l.property_id === property_id && !l.voided_at && activeStatuses.includes(l.status));
@@ -1319,11 +1325,64 @@
         }
       }
     }
-    const lease = await putWithAudit('leases', { property_id, tenant_id, start_date, end_date, billing_from: billing_from || start_date, billing_end_date: null, actual_end_date: null, billing_day: Number(billing_day), status, possession_status: 'tenant', moveout_status: 'none', handover_status: 'none', notice_received_date: null, is_notarized: false, notary_info: '', has_enforcement_clause: false, terms_summary: '' }, 'INSERT', null, dbName);
-    const term = await putWithAudit('lease_rent_terms', { lease_id: lease.id, effective_from: start_date, monthly_rent: round2(monthly_rent), reason: '首期約定租金' }, 'INSERT', null, dbName);
+    const lease = await putWithAudit('leases', {
+      property_id, tenant_id, start_date, end_date,
+      billing_from: billing_from || start_date, billing_end_date: null, actual_end_date: null,
+      billing_day: Number(billing_day), status,
+      possession_status: 'tenant', moveout_status: 'none', handover_status: 'none',
+      notice_received_date: null, is_notarized: false, notary_info: '', has_enforcement_clause: false,
+      terms_summary: '', previous_lease_id
+    }, 'INSERT', null, dbName);
+    const term = await putWithAudit('lease_rent_terms', { lease_id: lease.id, effective_from: start_date, monthly_rent: round2(monthly_rent), reason: previous_lease_id ? '續約約定租金' : '首期約定租金' }, 'INSERT', null, dbName);
     const deposit = await putWithAudit('deposits', { lease_id: lease.id, agreed_amount: round2(deposit_agreed || 0), settlement_status: 'not_received' }, 'INSERT', null, dbName);
     return { lease, term, deposit };
   }
+
+  // v6.0.2：租約續約流程（保留舊租約歷史並建立新租期）
+  async function renewLease(oldLeaseId, { start_date, end_date, billing_from, billing_day, monthly_rent, deposit_agreed }, dbName = DB_NAME) {
+    const oldLease = await getById('leases', oldLeaseId, dbName);
+    if (!oldLease) throw new Error('找不到原租約');
+    if (start_date <= oldLease.end_date) {
+      throw new Error(`續約起租日須晚於原租約到期日（${toROC(oldLease.end_date)}）`);
+    }
+    const res = await createLease({
+      property_id: oldLease.property_id,
+      tenant_id: oldLease.tenant_id,
+      start_date,
+      end_date,
+      billing_from: billing_from || start_date,
+      billing_day: billing_day || oldLease.billing_day,
+      monthly_rent,
+      deposit_agreed,
+      status: 'active',
+      previous_lease_id: oldLease.id
+    }, dbName);
+    await putWithAudit('leases', { ...oldLease, status: 'ended', renewed_to_lease_id: res.lease.id }, 'UPDATE', oldLease, dbName);
+    return res;
+  }
+
+  // v6.0.2：租金調整機制（僅套用新月份，不更動已開立帳單）
+  async function addRentAdjustmentTerm({ lease_id, effective_from, monthly_rent, reason }, dbName = DB_NAME) {
+    if (!lease_id) throw new Error('租約必填');
+    if (!effective_from) throw new Error('生效日期必填');
+    const rent = round2(monthly_rent);
+    if (rent <= 0) throw new Error('新月租金須大於 0');
+    return putWithAudit('lease_rent_terms', {
+      lease_id, effective_from, monthly_rent: rent, reason: (reason || '租金調整').trim()
+    }, 'INSERT', null, dbName);
+  }
+
+  // v6.0.2：押金四種異動待退餘額計算（收取 - 退還 - 扣抵租金 - 損害／其他扣款）
+  function calcDepositSummary(depTxns, depositId) {
+    const list = depTxns.filter((x) => x.deposit_id === depositId && !x.voided_at);
+    const received = round2(list.filter((x) => x.kind === 'receive').reduce((s, x) => s + Number(x.amount || 0), 0));
+    const refunded = round2(list.filter((x) => x.kind === 'refund').reduce((s, x) => s + Number(x.amount || 0), 0));
+    const offsetRent = round2(list.filter((x) => x.kind === 'offset_rent').reduce((s, x) => s + Number(x.amount || 0), 0));
+    const deductDamage = round2(list.filter((x) => x.kind === 'deduct_damage').reduce((s, x) => s + Number(x.amount || 0), 0));
+    const balance = round2(received - refunded - offsetRent - deductDamage);
+    return { received, refunded, offsetRent, deductDamage, balance, count: list.length };
+  }
+
   async function getInvoiceBalances(leaseId = null, today = todayTaipei(), dbName = DB_NAME) {
     const [invoices, adjustments, payments, allocations, depositTxns] = await Promise.all([
       getAll('rent_invoices', dbName), getAll('rent_adjustments', dbName), getAll('rent_payments', dbName), getAll('payment_allocations', dbName), getAll('deposit_transactions', dbName)
@@ -1333,7 +1392,7 @@
       const adj = adjustments.filter((a) => a.invoice_id === inv.id && a.status === 'approved' && !a.voided_at).reduce((s, a) => s + Number(a.amount), 0);
       const amount_due = round2(Number(inv.amount) + adj);
       const paySum = allocations.filter((pa) => pa.invoice_id === inv.id && !pa.voided_at && confirmedIds.has(pa.payment_id)).reduce((s, pa) => s + Number(pa.amount), 0);
-      const depSum = depositTxns.filter((d) => d.invoice_id === inv.id && !d.voided_at).reduce((s, d) => s + Number(d.amount), 0);
+      const depSum = depositTxns.filter((d) => d.invoice_id === inv.id && !d.voided_at && d.kind === 'offset_rent').reduce((s, d) => s + Number(d.amount), 0);
       const paid = round2(paySum - depSum);
       const balance = round2(amount_due - paid);
       let display_status = 'open';
@@ -1386,11 +1445,11 @@
     for (const lid of affected) await applyCredit(lid, dbName);
     return created;
   }
-  async function recordPayment({ lease_id, paid_on, cash_amount = 0, withholding_tax = 0, nhi_premium = 0, method = 'transfer', client_request_id, preferred_invoice_id = null }, dbName = DB_NAME) {
+  async function recordPayment({ lease_id, paid_on, cash_amount = 0, withholding_tax = 0, nhi_premium = 0, method = 'transfer', reference_no = '', client_request_id, preferred_invoice_id = null }, dbName = DB_NAME) {
     const dup = (await getAll('rent_payments', dbName)).find((p) => p.client_request_id === client_request_id);
     if (dup) return dup;
     const total = round2(Number(cash_amount) + Number(withholding_tax) + Number(nhi_premium));
-    const payment = await putWithAudit('rent_payments', { lease_id, kind: 'receipt', paid_on, cash_amount: round2(cash_amount), withholding_tax: round2(withholding_tax), nhi_premium: round2(nhi_premium), method, reference_no: '', status: 'confirmed', reversal_reason: null, client_request_id }, 'INSERT', null, dbName);
+    const payment = await putWithAudit('rent_payments', { lease_id, kind: 'receipt', paid_on, cash_amount: round2(cash_amount), withholding_tax: round2(withholding_tax), nhi_premium: round2(nhi_premium), method: method || 'transfer', reference_no: (reference_no || '').trim(), status: 'confirmed', reversal_reason: null, client_request_id }, 'INSERT', null, dbName);
     const balances = (await getInvoiceBalances(lease_id, todayTaipei(), dbName)).filter((b) => b.status === 'open' && !b.voided_at && b.balance > 0).sort((a, b) => (b.id === preferred_invoice_id ? 1 : 0) - (a.id === preferred_invoice_id ? 1 : 0) || a.due_date.localeCompare(b.due_date));
     let left = total;
     for (const inv of balances) {
@@ -1413,7 +1472,7 @@
   }
 
   /* =========================================================
-   * 自我測試
+   * 自我測試（保留原 16 項 + 新增 v6.0.2 五項驗證）
    * ========================================================= */
   async function runSelfTests() {
     const live = document.getElementById('testLiveStatus');
@@ -1438,7 +1497,6 @@
 
       let prop, tenant, lease, doc, zipBuf;
 
-      // 步驟 1 — 10 項核心財務規則測試（使用固定基準日期，不依賴今天）
       await check('F01', '店面代號唯一性與統編 8 碼檢核', async () => {
         prop = await createProperty({ code: 'T01', name: '測試店面', address: '桃園市中壢區中正路1號', area_ping: 25 }, DB);
         let dupErr = false;
@@ -1476,8 +1534,7 @@
       });
 
       await check('F05a', '部分付款（未到期＝partial）', async () => {
-        await recordPayment({ lease_id: lease.id, paid_on: '2026-01-25', cash_amount: 16500, withholding_tax: 3500, nhi_premium: 0, client_request_id: 'req-f05' }, DB);
-        // 1 月帳單到期日為 2026-01-31，以固定日期 2026-01-30 檢核（未到期）
+        await recordPayment({ lease_id: lease.id, paid_on: '2026-01-25', cash_amount: 16500, withholding_tax: 3500, nhi_premium: 0, method: 'transfer', client_request_id: 'req-f05' }, DB);
         const bals = await getInvoiceBalances(lease.id, '2026-01-30', DB);
         const inv1 = bals.find((b) => b.period_month === '2026-01-01');
         if (inv1.paid !== 20000 || inv1.balance !== 15000 || inv1.display_status !== 'partial') {
@@ -1487,7 +1544,6 @@
       });
 
       await check('F05b', '部分付款（過繳款日且未繳清＝overdue）', async () => {
-        // 1 月帳單到期日為 2026-01-31，以固定日期 2026-02-01 檢核（已逾期）
         const bals = await getInvoiceBalances(lease.id, '2026-02-01', DB);
         const inv1 = bals.find((b) => b.period_month === '2026-01-01');
         if (inv1.paid !== 20000 || inv1.balance !== 15000 || inv1.display_status !== 'overdue') {
@@ -1505,8 +1561,6 @@
       });
 
       await check('F07', '超額預收自動沖抵後續帳單', async () => {
-        // 既有付款 20,000 + 本次 60,000 = 80,000
-        // 1月 35,000 (剩 0) / 2月 35,000 (剩 0) / 3月 35,000 (已沖抵 10,000，餘 25,000)
         await recordPayment({ lease_id: lease.id, paid_on: '2026-02-05', cash_amount: 60000, withholding_tax: 0, nhi_premium: 0, client_request_id: 'req-f07' }, DB);
         const bals = await getInvoiceBalances(lease.id, '2026-03-10', DB);
         const inv1 = bals.find((b) => b.period_month === '2026-01-01');
@@ -1519,7 +1573,6 @@
       });
 
       await check('F08', '帳單調整（減免／加項）核准生效', async () => {
-        // 3月原應收 35,000，減免 2,000 => 應收 33,000；已沖抵 10,000 => 餘額 23,000
         const invs = await getAll('rent_invoices', DB);
         const inv3 = invs.find((i) => i.lease_id === lease.id && i.period_month === '2026-03-01');
         await putWithAudit('rent_adjustments', { invoice_id: inv3.id, reason: '漏水減免', amount: -2000, status: 'approved' }, 'INSERT', null, DB);
@@ -1552,7 +1605,6 @@
         return '押金抵租 NT$ 5,000 已記錄';
       });
 
-      // 步驟 2 — 附件、ZIP 備份／還原、提醒
       await check('Z01', '存照片與 SHA-256', async () => {
         doc = await saveDocumentWithBlob({
           entity_type: 'property', entity_id: prop.id, category: 'photo',
@@ -1591,10 +1643,33 @@
         await generateInvoices('2028-02-28', DB);
         const invsBefore = (await getAll('rent_invoices', DB)).filter((i) => i.lease_id === l2.lease.id);
         if (invsBefore.length !== 0) throw new Error('起帳日以前不該產生帳單');
-        const ev1 = await putWithAudit('events', { lease_id: l2.lease.id, event_date: '2028-03-01', occurred_at: '2028-03-01T10:00', category: '存證信函', title: '寄發催告' }, 'INSERT', null, DB);
+        const ev1 = await putWithAudit('events', { lease_id: l2.lease.id, event_date: '2028-03-01', occurred_at: '2028-03-01T10:00', category: '存證信函', title: '寄發催告', notice_content: '請於 3 日內補繳', tenant_reply: '下週匯款' }, 'INSERT', null, DB);
         const ev2 = await putWithAudit('events', { ...ev1, title: '寄發催告（補充）' }, 'UPDATE', ev1, DB);
-        if (ev2.version !== 2) throw new Error('事件修改未遞增版本');
-        return '起帳日前 0 帳單、事件修改保留 v2 稽核紀錄';
+        if (ev2.version !== 2 || ev2.tenant_reply !== '下週匯款') throw new Error('事件修改未遞增版本或遺失租客回覆欄位');
+        return '起帳日前 0 帳單、催繳通知與租客回覆保留 v2 稽核紀錄';
+      });
+
+      await check('V602', '押金四種異動計算、續約保留歷史、調租僅套用新月份', async () => {
+        const deps = await getAll('deposits', DB);
+        const dep = deps.find((d) => d.lease_id === lease.id);
+        await putWithAudit('deposit_transactions', { deposit_id: dep.id, kind: 'receive', amount: 70000, note: '收取押金' }, 'INSERT', null, DB);
+        await putWithAudit('deposit_transactions', { deposit_id: dep.id, kind: 'deduct_damage', amount: 3000, note: '牆面修補' }, 'INSERT', null, DB);
+        await putWithAudit('deposit_transactions', { deposit_id: dep.id, kind: 'refund', amount: 10000, note: '部分退還' }, 'INSERT', null, DB);
+        const sum = calcDepositSummary(await getAll('deposit_transactions', DB), dep.id);
+        // 70000 - 10000 - 5000 (F10) - 3000 = 52000
+        if (sum.balance !== 52000) throw new Error(`押金待退餘額異常：${sum.balance}`);
+
+        await addRentAdjustmentTerm({ lease_id: lease.id, effective_from: '2026-04-01', monthly_rent: 38000, reason: '年度調整' }, DB);
+        await generateInvoices('2026-04-30', DB);
+        const invsAfter = (await getAll('rent_invoices', DB)).filter((i) => i.lease_id === lease.id);
+        const mar = invsAfter.find((i) => i.period_month === '2026-03-01');
+        const apr = invsAfter.find((i) => i.period_month === '2026-04-01');
+        if (mar.amount !== 35000 || apr.amount !== 38000) throw new Error(`調租異常：3月=${mar.amount}, 4月=${apr.amount}`);
+
+        const renewed = await renewLease(lease.id, { start_date: '2027-01-31', end_date: '2027-12-31', billing_from: '2027-01-31', billing_day: 31, monthly_rent: 40000, deposit_agreed: 80000 }, DB);
+        const oldCheck = await getById('leases', lease.id, DB);
+        if (oldCheck.status !== 'ended' || renewed.lease.previous_lease_id !== lease.id) throw new Error('續約歷史關聯異常');
+        return `押金待退 ${sum.balance}、4月新租金 ${apr.amount}（3月維持 ${mar.amount}）、續約已保留原租約`;
       });
 
       await resetDB(DB);
@@ -1627,7 +1702,7 @@
 
 
   /* =========================================================
-   * 步驟 4：店面、租客、租約與押金、帳單與收款（新增／查看／修改／沖銷）
+   * UI 渲染與互動
    * ========================================================= */
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
@@ -1645,7 +1720,6 @@
     if (e.target.id === 'modalBackdrop') closeModal();
   });
 
-  // 切換分頁
   document.querySelectorAll('[data-ptab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const t = btn.dataset.ptab;
@@ -1676,13 +1750,12 @@
   const DEP_ST_LABEL = { not_received: '未收取', held: '保管中', disputing: '押金爭議', offsetting: '抵扣結算中', settled: '已結清退還' };
 
   async function renderPropertiesSection() {
-    const [props, tenants, leases, deposits, depTxns] = await Promise.all([
-      getAll('properties'), getAll('tenants'), getAll('leases'), getAll('deposits'), getAll('deposit_transactions')
+    const [props, tenants, leases, deposits, depTxns, terms] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('leases'), getAll('deposits'), getAll('deposit_transactions'), getAll('lease_rent_terms')
     ]);
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
 
-    // 店面清單
     const activeProps = props.filter((p) => !p.voided_at);
     document.getElementById('propertiesList').innerHTML = activeProps.length ? activeProps.map((p) => `
       <div class="item-card">
@@ -1700,7 +1773,6 @@
       </div>
     `).join('') : '<div class="empty-box"><strong>開始使用步驟 1／3</strong><br/>先點上方「＋ 新增店面」建立店面資料。</div>';
 
-    // 租客清單
     const activeTenants = tenants.filter((t) => !t.voided_at);
     document.getElementById('tenantsList').innerHTML = activeTenants.length ? activeTenants.map((t) => `
       <div class="item-card">
@@ -1718,25 +1790,26 @@
       </div>
     `).join('') : '<div class="empty-box"><strong>開始使用步驟 2／3</strong><br/>點上方「＋ 新增租客」填寫承租人或公司資料。</div>';
 
-    // 租約與押金清單
-    const activeLeases = leases.filter((l) => !l.voided_at);
+    const activeLeases = leases.filter((l) => !l.voided_at).sort((a, b) => (b.start_date || '').localeCompare(a.start_date || ''));
     document.getElementById('leasesList').innerHTML = activeLeases.length ? activeLeases.map((l) => {
       const p = propMap.get(l.property_id);
       const t = tenantMap.get(l.tenant_id);
       const dep = deposits.find((d) => d.lease_id === l.id);
-      const depUsed = dep ? depTxns.filter((x) => x.deposit_id === dep.id && !x.voided_at && ['offset_rent','deduct_damage','refund'].includes(x.kind)).reduce((s, x) => s + Number(x.amount), 0) : 0;
-      const depRec = dep ? depTxns.filter((x) => x.deposit_id === dep.id && !x.voided_at && x.kind === 'receive').reduce((s, x) => s + Number(x.amount), 0) : 0;
+      const dSum = dep ? calcDepositSummary(depTxns, dep.id) : null;
+      const leaseTerms = terms.filter((x) => x.lease_id === l.id && !x.voided_at).sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+      const latestRent = leaseTerms[0] ? fmtMoney(leaseTerms[0].monthly_rent) : '未設定';
       return `
         <div class="item-card">
           <div class="item-head">
             <div>
               <div class="item-title">${esc(p ? p.code + ' ' + p.name : '未知店面')}</div>
-              <div class="detail">租客：${esc(t ? t.name : '未知租客')}｜每月 ${l.billing_day} 日繳</div>
+              <div class="detail">租客：${esc(t ? t.name : '未知租客')}｜每月 ${l.billing_day} 日繳｜現行月租 ${latestRent}</div>
               <div class="detail">租期：${toROC(l.start_date)} ～ ${toROC(l.end_date)}｜起帳日：${toROC(l.billing_from || l.start_date)}</div>
+              ${l.previous_lease_id ? '<div class="detail" style="color:var(--primary);">↪ 續約產生的新租期（已保留原租約歷史）</div>' : ''}
             </div>
             <span class="pill-status st-${esc(l.status)}">${STATUS_LABEL[l.status] || l.status}</span>
           </div>
-          ${dep ? `<div class="detail" style="margin-top:4px;">押金約定 ${fmtMoney(dep.agreed_amount)}｜實收 ${fmtMoney(depRec)}｜已扣／抵租／退 ${fmtMoney(depUsed)}</div>` : ''}
+          ${dep && dSum ? `<div class="detail" style="margin-top:4px;">押金約定 ${fmtMoney(dep.agreed_amount)}｜實收 ${fmtMoney(dSum.received)}｜退還 ${fmtMoney(dSum.refunded)}｜抵租 ${fmtMoney(dSum.offsetRent)}｜損扣 ${fmtMoney(dSum.deductDamage)}｜<strong>待退餘額 ${fmtMoney(dSum.balance)}</strong></div>` : ''}
           <div class="detail" style="margin-top:6px; display:flex; flex-wrap:wrap; gap:4px;">
             <span class="pill-status st-${esc(l.status)}">租約：${STATUS_LABEL[l.status] || l.status}</span>
             <span class="pill-status st-open">占有：${POSS_LABEL[l.possession_status] || l.possession_status || '租客占有'}</span>
@@ -1747,6 +1820,8 @@
           <div class="item-actions">
             <button class="btn secondary sm" onclick="window._editLease('${l.id}')">租約詳情／五種狀態</button>
             ${dep ? `<button class="btn secondary sm" onclick="window._manageDeposit('${dep.id}','${l.id}')">押金明細</button>` : ''}
+            ${l.status !== 'ended' ? `<button class="btn secondary sm" onclick="window._openRentAdjustModal('${l.id}')">租金調整</button>` : ''}
+            ${l.status !== 'ended' ? `<button class="btn secondary sm" onclick="window._openRenewLeaseModal('${l.id}')">續約</button>` : ''}
           </div>
         </div>
       `;
@@ -1757,13 +1832,15 @@
     const genInput = document.getElementById('genUntilDate');
     if (genInput && !genInput.value) genInput.value = todayTaipei();
 
-    const [props, tenants, leases, balances, payments, allocs] = await Promise.all([
+    const [props, tenants, leases, balances, payments, allocs, docs, blobs] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
-      getInvoiceBalances(null, todayTaipei()), getAll('rent_payments'), getAll('payment_allocations')
+      getInvoiceBalances(null, todayTaipei()), getAll('rent_payments'), getAll('payment_allocations'),
+      getAll('documents'), getAll('document_blobs')
     ]);
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
     const leaseMap = new Map(leases.map((l) => [l.id, l]));
+    const blobMap = new Map(blobs.map((b) => [b.id, b]));
 
     const invList = balances.sort((a, b) => b.due_date.localeCompare(a.due_date));
     document.getElementById('invoicesList').innerHTML = invList.length ? invList.map((inv) => {
@@ -1800,17 +1877,24 @@
       const used = allocs.filter((pa) => pa.payment_id === pay.id && !pa.voided_at).reduce((s, pa) => s + Number(pa.amount), 0);
       const unalloc = round2(total - used);
       const isVoid = pay.status === 'void' || !!pay.voided_at;
+      const payDocs = docs.filter((d) => !d.voided_at && d.entity_type === 'payment' && d.entity_id === pay.id);
       return `
         <div class="item-card">
           <div class="item-head">
             <div>
               <div class="item-title">${esc(p ? p.code : '租約')}｜${fmtMoney(total)}</div>
-              <div class="detail">收款日 ${toROC(pay.paid_on)}｜現金 ${fmtMoney(pay.cash_amount)} / 扣稅 ${fmtMoney(pay.withholding_tax)} / 健保 ${fmtMoney(pay.nhi_premium)}</div>
-              ${!isVoid && unalloc > 0 ? `<div class="detail" style="color:var(--ok);">未分配預收餘額：${fmtMoney(unalloc)}</div>` : ''}
+              <div class="detail">收款日 ${toROC(pay.paid_on)}｜方式：<strong>${esc(PAY_METHOD_LABEL[pay.method] || pay.method || '匯款／轉帳')}</strong>${pay.reference_no ? `（${esc(pay.reference_no)}）` : ''}</div>
+              <div class="detail">現金 ${fmtMoney(pay.cash_amount)} / 扣稅 ${fmtMoney(pay.withholding_tax)} / 健保 ${fmtMoney(pay.nhi_premium)}</div>
+              ${!isVoid && unalloc > 0 ? `<div class="detail" style="color:var(--ok);">未分配預收餘額（將自動沖抵後續帳單）：${fmtMoney(unalloc)}</div>` : ''}
               ${isVoid ? `<div class="detail" style="color:var(--bad);">已沖銷原因：${esc(pay.reversal_reason || '未填')}</div>` : ''}
             </div>
             <span class="pill-status ${isVoid ? 'st-void' : 'st-paid'}">${isVoid ? '已沖銷' : '有效'}</span>
           </div>
+          ${payDocs.length ? `<div class="photo-grid" style="margin-top:6px;">${payDocs.map((d) => {
+            const b = blobMap.get(d.id);
+            const u = b ? URL.createObjectURL(new Blob([b.data], { type: b.mime_type || 'image/jpeg' })) : '';
+            return `<div class="photo-card">${u ? `<img src="${u}" alt="${esc(d.file_name)}" />` : ''}<div class="photo-meta">${esc(d.file_name)}</div></div>`;
+          }).join('')}</div>` : ''}
           <div class="item-actions">
             ${!isVoid ? `<button class="btn danger sm" onclick="window._voidPayment('${pay.id}')">沖銷此筆收款</button>` : ''}
           </div>
@@ -2013,45 +2097,156 @@
   window._editLease = async (id) => openLeaseModal(await getById('leases', id));
   document.getElementById('btnNewLease').addEventListener('click', () => openLeaseModal(null));
 
-  // 押金明細與新增異動
+  // v6.0.2：租約續約彈窗
+  window._openRenewLeaseModal = async (leaseId) => {
+    const [oldLease, terms, deps] = await Promise.all([
+      getById('leases', leaseId), getAll('lease_rent_terms'), getAll('deposits')
+    ]);
+    if (!oldLease) return alert('找不到租約');
+    const latestTerm = terms.filter((t) => t.lease_id === leaseId && !t.voided_at).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+    const dep = deps.find((d) => d.lease_id === leaseId);
+    const nextStart = addDays(oldLease.end_date, 1);
+    const nextEnd = addMonthsKeepDay(nextStart, 12);
+    openModal('租約續約（保留原租約歷史）', `
+      <div class="card" style="padding:10px 12px; margin-bottom:10px; background:var(--bg); font-size:15px;">
+        原租期：<strong>${toROC(oldLease.start_date)} ～ ${toROC(oldLease.end_date)}</strong><br/>
+        續約後，原租約會自動標記為「已結束」並保留完整歷史與帳單。
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>新起租日</label><input id="fRenStart" type="date" value="${nextStart}" /></div>
+        <div class="field"><label>新到期日</label><input id="fRenEnd" type="date" value="${nextEnd}" /></div>
+      </div>
+      <div class="field"><label>新起帳日</label><input id="fRenBillingFrom" type="date" value="${nextStart}" /></div>
+      <div class="grid-2">
+        <div class="field"><label>每月繳租日</label><input id="fRenDay" type="number" min="1" max="31" value="${oldLease.billing_day}" /></div>
+        <div class="field"><label>新月租金</label><input id="fRenRent" type="number" value="${latestTerm ? latestTerm.monthly_rent : 35000}" /></div>
+      </div>
+      <div class="field"><label>新約定押金</label><input id="fRenDep" type="number" value="${dep ? dep.agreed_amount : 0}" /></div>
+      <button id="btnDoRenew" class="btn">確認續約並建立新租期</button>
+    `);
+    document.getElementById('btnDoRenew').onclick = async () => {
+      try {
+        await renewLease(leaseId, {
+          start_date: document.getElementById('fRenStart').value,
+          end_date: document.getElementById('fRenEnd').value,
+          billing_from: document.getElementById('fRenBillingFrom').value,
+          billing_day: Number(document.getElementById('fRenDay').value),
+          monthly_rent: Number(document.getElementById('fRenRent').value),
+          deposit_agreed: Number(document.getElementById('fRenDep').value)
+        });
+        await generateInvoices(todayTaipei());
+        closeModal(); await renderPropertiesSection(); await renderBillingSection(); await refreshStats();
+      } catch (e) { alert('續約失敗：' + e.message); }
+    };
+  };
+
+  // v6.0.2：租金調整機制彈窗（僅套用新月份，不更動已開立帳單）
+  window._openRentAdjustModal = async (leaseId) => {
+    const terms = (await getAll('lease_rent_terms')).filter((t) => t.lease_id === leaseId && !t.voided_at).sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+    const defaultEff = addMonthsKeepDay(firstOfMonth(todayTaipei()), 1);
+    openModal('租金調整（僅套用新月份）', `
+      <div class="detail" style="margin-bottom:10px;">新增的調整價格只會影響「生效日以後尚未開立」的新帳單，不會更動已開立的舊帳單。</div>
+      <div class="grid-2">
+        <div class="field"><label>生效日期</label><input id="fRtEff" type="date" value="${defaultEff}" /></div>
+        <div class="field"><label>新月租金</label><input id="fRtRent" type="number" value="${terms[0] ? terms[0].monthly_rent : ''}" /></div>
+      </div>
+      <div class="field"><label>調整原因</label><input id="fRtReason" placeholder="例：續約／年度調漲／優惠調整" /></div>
+      <button id="btnSaveRt" class="btn">新增租金調整</button>
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+      <div style="font-weight:700; margin-bottom:6px;">歷史租金費率</div>
+      ${terms.length ? terms.map((t) => `<div class="row"><div><strong>${toROC(t.effective_from)} 起</strong><div class="detail">${esc(t.reason || '')}</div></div><span>${fmtMoney(t.monthly_rent)}</span></div>`).join('') : '<div class="detail">尚無紀錄</div>'}
+    `);
+    document.getElementById('btnSaveRt').onclick = async () => {
+      try {
+        await addRentAdjustmentTerm({
+          lease_id: leaseId,
+          effective_from: document.getElementById('fRtEff').value,
+          monthly_rent: Number(document.getElementById('fRtRent').value),
+          reason: document.getElementById('fRtReason').value.trim()
+        });
+        await window._openRentAdjustModal(leaseId);
+        await renderPropertiesSection();
+      } catch (e) { alert('新增失敗：' + e.message); }
+    };
+  };
+
+  // v6.0.2：押金明細與四種異動（含待退餘額計算、證明附件）
   window._manageDeposit = async (depId, leaseId) => {
-    const [dep, txns, invs] = await Promise.all([
+    const [dep, txns, invs, docs, blobs] = await Promise.all([
       getById('deposits', depId),
       getAll('deposit_transactions'),
-      getInvoiceBalances(leaseId, todayTaipei())
+      getInvoiceBalances(leaseId, todayTaipei()),
+      getAll('documents'),
+      getAll('document_blobs')
     ]);
-    const list = txns.filter((t) => t.deposit_id === depId && !t.voided_at);
+    const list = txns.filter((t) => t.deposit_id === depId && !t.voided_at).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    const dSum = calcDepositSummary(txns, depId);
     const openInvs = invs.filter((i) => i.balance > 0 && i.status === 'open');
-    openModal('押金明細與異動', `
-      <div class="detail" style="margin-bottom:10px;">約定押金：<strong>${fmtMoney(dep.agreed_amount)}</strong></div>
+    const blobMap = new Map(blobs.map((b) => [b.id, b]));
+    openModal('押金明細與四種異動', `
+      <div class="kv" style="margin-bottom:12px; background:var(--bg); padding:10px 12px; border-radius:12px;">
+        <span>約定押金</span><span>${fmtMoney(dep.agreed_amount)}</span>
+        <span>已收取</span><span>${fmtMoney(dSum.received)}</span>
+        <span>已退還</span><span>${fmtMoney(dSum.refunded)}</span>
+        <span>扣抵租金</span><span>${fmtMoney(dSum.offsetRent)}</span>
+        <span>損害／其他扣款</span><span>${fmtMoney(dSum.deductDamage)}</span>
+        <span>待退餘額</span><span style="color:var(--primary); font-weight:800;">${fmtMoney(dSum.balance)}</span>
+      </div>
       <div class="field"><label>異動類型</label>
         <select id="fDepKind">
           <option value="receive">收取押金</option>
-          <option value="offset_rent">押金抵租</option>
-          <option value="deduct_damage">扣損修繕</option>
           <option value="refund">退還押金</option>
+          <option value="offset_rent">扣抵租金</option>
+          <option value="deduct_damage">損害／其他扣款</option>
         </select>
       </div>
       <div class="field"><label>金額</label><input id="fDepAmt" type="number" placeholder="輸入金額" /></div>
-      <div class="field"><label>抵租帳單（僅押金抵租選用）</label>
+      <div class="field"><label>抵租帳單（僅扣抵租金選用）</label>
         <select id="fDepInv"><option value="">無</option>${openInvs.map((i) => `<option value="${i.id}">${i.period_month.slice(0,7)}（尚欠 ${fmtMoney(i.balance)}）</option>`).join('')}</select>
       </div>
-      <div class="field"><label>備註</label><input id="fDepNote" /></div>
+      <div class="field"><label>備註</label><input id="fDepNote" placeholder="例：匯款末五碼／修繕項目說明" /></div>
+      <div class="field"><label>證明附件（選填，可拍照或選圖）</label><input id="fDepPhoto" type="file" accept="image/*" capture="environment" /></div>
       <button id="btnAddDepTxn" class="btn">新增押金異動</button>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
-      ${list.length ? list.map((t) => `<div class="row"><div><strong>${esc(t.kind)}</strong><div class="detail">${esc(t.note || '')}</div></div><span>${fmtMoney(t.amount)}</span></div>`).join('') : '<div class="detail">尚無異動紀錄</div>'}
+      ${list.length ? list.map((t) => {
+        const tDocs = docs.filter((d) => !d.voided_at && d.entity_type === 'deposit_txn' && d.entity_id === t.id);
+        return `
+          <div class="item-card" style="padding:10px 12px; margin-bottom:8px;">
+            <div class="item-head" style="margin-bottom:2px;">
+              <strong>${esc(DEP_KIND_LABEL[t.kind] || t.kind)}</strong>
+              <span>${fmtMoney(t.amount)}</span>
+            </div>
+            ${t.note ? `<div class="detail">${esc(t.note)}</div>` : ''}
+            ${tDocs.length ? `<div class="photo-grid" style="margin-top:6px;">${tDocs.map((d) => {
+              const b = blobMap.get(d.id);
+              const u = b ? URL.createObjectURL(new Blob([b.data], { type: b.mime_type || 'image/jpeg' })) : '';
+              return `<div class="photo-card">${u ? `<img src="${u}" alt="${esc(d.file_name)}" />` : ''}<div class="photo-meta">${esc(d.file_name)}</div></div>`;
+            }).join('')}</div>` : ''}
+          </div>
+        `;
+      }).join('') : '<div class="detail">尚無異動紀錄</div>'}
     `);
     document.getElementById('btnAddDepTxn').onclick = async () => {
       try {
         const amt = Number(document.getElementById('fDepAmt').value);
         if (!amt || amt <= 0) throw new Error('請輸入大於 0 的金額');
-        await putWithAudit('deposit_transactions', {
+        const savedTxn = await putWithAudit('deposit_transactions', {
           deposit_id: depId,
           invoice_id: document.getElementById('fDepInv').value || null,
           kind: document.getElementById('fDepKind').value,
           amount: round2(amt),
           note: document.getElementById('fDepNote').value.trim()
         }, 'INSERT');
+        const photoInput = document.getElementById('fDepPhoto');
+        if (photoInput && photoInput.files && photoInput.files[0]) {
+          const file = photoInput.files[0];
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          await saveDocumentWithBlob({
+            entity_type: 'deposit_txn', entity_id: savedTxn.id, category: 'deposit_proof',
+            file_name: file.name || `dep_${Date.now()}.jpg`,
+            mime_type: file.type || 'image/jpeg', bytes
+          });
+        }
         await window._manageDeposit(depId, leaseId);
         await renderPropertiesSection();
         await renderBillingSection();
@@ -2095,6 +2290,7 @@
     `);
   };
 
+  // v6.0.2：收款新增彈窗（含收款方式分類、帳號末五碼／備註、匯款證明照片附件）
   window._openPaymentModal = async (leaseId = '', preferredInvId = '', defaultAmt = '', periodLabel = '') => {
     const [leases, props, tenants] = await Promise.all([getAll('leases'), getAll('properties'), getAll('tenants')]);
     const propMap = new Map(props.map((p) => [p.id, p]));
@@ -2109,27 +2305,50 @@
           ${activeLeases.map((l) => `<option value="${l.id}" ${l.id === leaseId ? 'selected' : ''}>${esc(propMap.get(l.property_id)?.code || '')} - ${esc(tenantMap.get(l.tenant_id)?.name || '')}</option>`).join('')}
         </select>
       </div>
-      <div class="field"><label>收款日期</label><input id="fPayDate" type="date" value="${todayTaipei()}" /></div>
+      <div class="grid-2">
+        <div class="field"><label>收款日期</label><input id="fPayDate" type="date" value="${todayTaipei()}" /></div>
+        <div class="field"><label>收款方式</label>
+          <select id="fPayMethod">
+            <option value="transfer">匯款／轉帳</option>
+            <option value="cash">現金</option>
+            <option value="other">其他</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label>帳號末五碼／單據編號（選填）</label><input id="fPayRef" placeholder="例：12345" /></div>
       <div class="field"><label>實收現金／匯款金額</label><input id="fPayCash" type="number" value="${defaultAmt}" /></div>
       <div class="grid-2">
         <div class="field"><label>代扣稅額</label><input id="fPayTax" type="number" value="0" /></div>
         <div class="field"><label>二代健保</label><input id="fPayNhi" type="number" value="0" /></div>
       </div>
+      <div class="field"><label>匯款／收款證明照片（選填）</label><input id="fPayPhoto" type="file" accept="image/*" capture="environment" /></div>
       <button id="btnSavePay" class="btn">確認入帳</button>
     `);
     document.getElementById('btnSavePay').onclick = async () => {
       try {
         const selectedLeaseId = document.getElementById('fPayLease').value;
         if (!selectedLeaseId) throw new Error('請先選擇租約');
-        await recordPayment({
+        const savedPay = await recordPayment({
           lease_id: selectedLeaseId,
           paid_on: document.getElementById('fPayDate').value,
+          method: document.getElementById('fPayMethod').value,
+          reference_no: document.getElementById('fPayRef').value.trim(),
           cash_amount: Number(document.getElementById('fPayCash').value) || 0,
           withholding_tax: Number(document.getElementById('fPayTax').value) || 0,
           nhi_premium: Number(document.getElementById('fPayNhi').value) || 0,
           preferred_invoice_id: preferredInvId || null,
           client_request_id: 'pay-' + uuid()
         });
+        const photoInput = document.getElementById('fPayPhoto');
+        if (photoInput && photoInput.files && photoInput.files[0]) {
+          const file = photoInput.files[0];
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          await saveDocumentWithBlob({
+            entity_type: 'payment', entity_id: savedPay.id, category: 'payment_proof',
+            file_name: file.name || `pay_${Date.now()}.jpg`,
+            mime_type: file.type || 'image/jpeg', bytes
+          });
+        }
         closeModal(); await renderBillingSection(); await renderCalendarSection(); await refreshStats();
       } catch (e) { alert('入帳失敗：' + e.message); }
     };
@@ -2170,7 +2389,7 @@
 
 
   /* =========================================================
-   * 步驟 5：事件時間軸、案件、拍照存證、行事曆提醒、待辦
+   * 行事曆、事件（含催繳欄位分離）、案件、待辦、拍照存證
    * ========================================================= */
   document.querySelectorAll('[data-ctab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2199,7 +2418,6 @@
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
     const leaseMap = new Map(leases.map((l) => [l.id, l]));
 
-    // 1. 到期與逾期提醒
     const rems = [];
     for (const inv of balances) {
       if (inv.status !== 'open' || inv.voided_at || inv.balance <= 0) continue;
@@ -2232,7 +2450,6 @@
       </div>
     `).join('') : '<div class="empty-box"><strong>目前沒有提醒</strong><br/>新增租約或待辦後，繳租提醒與到期倒數會自動出現在這裡。</div>';
 
-    // 2. 事件時間軸
     const blobMapForEv = new Map(blobs.map((b) => [b.id, b]));
     const evList = events.filter((e) => !e.voided_at).sort((a, b) => (b.occurred_at || b.event_date || '').localeCompare(a.occurred_at || a.event_date || ''));
     document.getElementById('eventsList').innerHTML = evList.length ? evList.map((e) => {
@@ -2250,6 +2467,8 @@
             </div>
             <div class="detail">類型：<strong>${esc(e.category || '一般')}</strong>｜${p ? esc(p.code) : '未綁租約'}</div>
             <div class="detail">發生時間：${esc(occText)}｜建立時間：${esc(crtText)}${e.version > 1 ? `｜已修改 v${e.version}` : ''}</div>
+            ${e.notice_content ? `<div class="detail" style="margin-top:4px; color:var(--text);"><strong>通知內容：</strong>${esc(e.notice_content)}</div>` : ''}
+            ${e.tenant_reply ? `<div class="detail" style="margin-top:2px; color:var(--ok);"><strong>租客回覆：</strong>${esc(e.tenant_reply)}</div>` : ''}
             ${e.detail ? `<div class="detail" style="margin-top:4px; color:var(--text);">${esc(e.detail)}</div>` : ''}
             ${evDocs.length ? `<div class="photo-grid" style="margin-top:6px;">${evDocs.map((d) => {
               const b = blobMapForEv.get(d.id);
@@ -2260,7 +2479,6 @@
         </div>`;
     }).join('') : '<div class="empty-box"><strong>尚無事件紀錄</strong><br/>點上方「＋ 新增事件紀錄」或右下「＋」即可記錄催租、搬遷或修繕。</div>';
 
-    // 3. 待辦清單
     const tkList = tasks.filter((t) => !t.voided_at).sort((a, b) => (a.status === 'done') - (b.status === 'done'));
     document.getElementById('tasksList').innerHTML = tkList.length ? tkList.map((tk) => `
       <div class="item-card">
@@ -2274,7 +2492,6 @@
       </div>
     `).join('') : '<div class="empty-box"><strong>尚無待辦事項</strong><br/>點上方「＋ 新增待辦」記錄要跟進的事務。</div>';
 
-    // 4. 案件清單
     const csList = cases.filter((c) => !c.voided_at).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     document.getElementById('casesList').innerHTML = csList.length ? csList.map((c) => {
       const l = leaseMap.get(c.lease_id);
@@ -2294,7 +2511,6 @@
         </div>`;
     }).join('') : '<div class="empty-box"><strong>尚無案件紀錄</strong><br/>點上方「＋ 新增案件」追蹤爭議或修繕案件。</div>';
 
-    // 5. 拍照存證列表
     const blobMap = new Map(blobs.map((b) => [b.id, b]));
     const phDocs = docs.filter((d) => !d.voided_at && (d.mime_type || '').startsWith('image/')).sort((a, b) => (b.captured_at || '').localeCompare(a.captured_at || ''));
     document.getElementById('photosList').innerHTML = phDocs.length ? phDocs.map((d) => {
@@ -2318,6 +2534,7 @@
     '修繕', '協調', '點交', '一般'
   ];
 
+  // v6.0.2：事件新增／編輯（催繳紀錄欄位分離：通知內容／租客回覆獨立存檔）
   window._openEventModal = async (eventId = null) => {
     const [leases, props, existing] = await Promise.all([
       getAll('leases'), getAll('properties'), eventId ? getById('events', eventId) : Promise.resolve(null)
@@ -2335,7 +2552,9 @@
         </div>
       </div>
       <div class="field"><label>標題（必填）</label><input id="fEvTitle" value="${esc(existing?.title || '')}" placeholder="例：電話提醒本月租金" /></div>
-      <div class="field"><label>詳細內容</label><textarea id="fEvDetail" rows="3">${esc(existing?.detail || '')}</textarea></div>
+      <div class="field"><label>通知內容（催繳／通知紀錄獨立欄位）</label><textarea id="fEvNotice" rows="2" placeholder="例：已用 LINE 通知本月租金到期，請於 5 日內匯款">${esc(existing?.notice_content || '')}</textarea></div>
+      <div class="field"><label>租客回覆（獨立存檔）</label><textarea id="fEvReply" rows="2" placeholder="例：租客回覆週五下午轉帳">${esc(existing?.tenant_reply || '')}</textarea></div>
+      <div class="field"><label>補充備註</label><textarea id="fEvDetail" rows="2">${esc(existing?.detail || '')}</textarea></div>
       <div class="field"><label>附加照片（選填，可拍照或選圖）</label><input id="fEvPhoto" type="file" accept="image/*" capture="environment" /></div>
       <button id="btnSaveEv" class="btn">${existing ? '儲存修改' : '儲存事件'}</button>
     `);
@@ -2351,6 +2570,8 @@
           occurred_at: occVal,
           category: document.getElementById('fEvCat').value,
           title,
+          notice_content: document.getElementById('fEvNotice').value.trim(),
+          tenant_reply: document.getElementById('fEvReply').value.trim(),
           detail: document.getElementById('fEvDetail').value.trim()
         }, existing ? 'UPDATE' : 'INSERT', existing || null);
         const photoInput = document.getElementById('fEvPhoto');
@@ -2537,7 +2758,7 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       const swCode = `
-        const CACHE = 'shop-lease-shell-v3';
+        const CACHE = 'shop-lease-shell-v602';
         self.addEventListener('install', (e) => {
           e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./'])));
           self.skipWaiting();
