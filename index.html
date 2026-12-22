@@ -2874,7 +2874,7 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       const swCode = `
-        const CACHE = 'shop-lease-shell-v3';
+        const CACHE = 'shop-lease-shell-v6.1.0-r2';
         self.addEventListener('install', (e) => {
           e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./'])));
           self.skipWaiting();
