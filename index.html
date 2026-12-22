@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（單機版｜v5.1.0）</title>
+  <title>智慧店面租賃管理（v6.0.0）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -14,14 +14,15 @@
       --primary: #1e3a5f;
       --ok: #1f7a4c;
       --ok-bg: #e8f5ee;
-      --warn: #9a5b00;
-      --warn-bg: #fff6e5;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
       --bad: #b42318;
       --bad-bg: #fef3f2;
       --border: #d9dfe6;
+      --btn-fg: #ffffff;
     }
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
         --bg: #11151b;
         --card: #1a2029;
         --text: #eef1f5;
@@ -34,24 +35,47 @@
         --bad: #f87171;
         --bad-bg: #2f1414;
         --border: #2c3542;
+        --btn-fg: #0b1220;
       }
+    }
+    :root[data-theme="dark"] {
+      --bg: #11151b;
+      --card: #1a2029;
+      --text: #eef1f5;
+      --muted: #a6b0bc;
+      --primary: #6ea8fe;
+      --ok: #4ade80;
+      --ok-bg: #102a1d;
+      --warn: #fbbf24;
+      --warn-bg: #2c210b;
+      --bad: #f87171;
+      --bad-bg: #2f1414;
+      --border: #2c3542;
+      --btn-fg: #0b1220;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 16px 16px 96px;
+      padding: 12px 16px 128px;
       font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "PingFang TC", sans-serif;
       background: var(--bg);
       color: var(--text);
       font-size: 16px;
       line-height: 1.5;
     }
-    header { margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-    h1 { font-size: 20px; margin: 0 0 4px; color: var(--primary); }
-    .sub { color: var(--muted); font-size: 13px; margin: 0; }
+    header {
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+    }
+    h1 { font-size: 22px; margin: 0; color: var(--primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { display: none; }
     .ver-pill {
       flex-shrink: 0;
-      font-size: 12px;
+      font-size: 16px;
       font-weight: 700;
       padding: 4px 10px;
       border-radius: 999px;
@@ -62,7 +86,7 @@
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 14px;
       margin-bottom: 12px;
     }
@@ -70,15 +94,16 @@
       border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 12px;
-      border: 1px solid var(--border);
-      font-size: 14px;
-      display: flex;
+      border: 1px solid var(--warn);
+      background: var(--warn-bg);
+      color: var(--warn);
+      font-size: 16px;
+      font-weight: 600;
+      display: none;
       justify-content: space-between;
       align-items: center;
       gap: 10px;
     }
-    .banner.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
-    .banner.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
     .btn {
       display: inline-flex;
       align-items: center;
@@ -86,22 +111,31 @@
       min-height: 48px;
       padding: 10px 16px;
       border: none;
-      border-radius: 10px;
+      border-radius: 12px;
       background: var(--primary);
-      color: #fff;
+      color: var(--btn-fg);
       font-size: 16px;
       font-weight: 600;
       cursor: pointer;
       width: 100%;
-    }
-    @media (prefers-color-scheme: dark) {
-      .btn { color: #0b1220; }
     }
     .btn.secondary {
       background: transparent;
       color: var(--primary);
       border: 1px solid var(--primary);
       margin-top: 8px;
+    }
+    .btn.danger {
+      background: transparent;
+      color: var(--bad);
+      border: 1px solid var(--bad);
+    }
+    .btn.sm {
+      min-height: 48px;
+      padding: 8px 14px;
+      font-size: 16px;
+      width: auto;
+      margin-top: 0;
     }
     .row {
       display: flex;
@@ -114,37 +148,61 @@
     .row:last-child { border-bottom: none; }
     .badge {
       flex-shrink: 0;
-      padding: 3px 9px;
+      padding: 4px 10px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: 16px;
       font-weight: 700;
     }
     .pass { background: var(--ok-bg); color: var(--ok); }
     .fail { background: var(--bad-bg); color: var(--bad); }
-    .detail { font-size: 13px; color: var(--muted); margin-top: 2px; word-break: break-word; }
-    .summary { font-size: 16px; font-weight: 700; margin-bottom: 8px; }
+    .detail { font-size: 16px; color: var(--muted); margin-top: 4px; word-break: break-word; }
+    .summary { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
     .kv {
       display: grid;
       grid-template-columns: 1fr auto;
-      gap: 6px 12px;
-      font-size: 14px;
+      gap: 8px 12px;
+      font-size: 16px;
     }
     .kv span:nth-child(odd) { color: var(--muted); }
-    .kv span:nth-child(even) { font-weight: 600; text-align: right; }
+    .kv span:nth-child(even) { font-weight: 700; text-align: right; }
+
+    /* KPI Dashboard */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi-card.full { grid-column: 1 / -1; }
+    .kpi-label { font-size: 16px; color: var(--muted); font-weight: 600; }
+    .kpi-value { font-size: 26px; font-weight: 800; line-height: 1.2; color: var(--text); }
+    .kpi-value.ok { color: var(--ok); }
+    .kpi-value.warn { color: var(--warn); }
+    .kpi-value.bad { color: var(--bad); }
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 8px;
-      margin-top: 6px;
+      margin-top: 8px;
     }
     .stat-box {
       background: var(--bg);
-      border-radius: 10px;
-      padding: 10px 8px;
+      border-radius: 12px;
+      padding: 12px 10px;
       text-align: center;
     }
-    .stat-num { font-size: 18px; font-weight: 700; color: var(--primary); }
-    .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .stat-num { font-size: 22px; font-weight: 800; color: var(--primary); }
+    .stat-lbl { font-size: 16px; color: var(--muted); margin-top: 2px; }
+
     .view { display: none; }
     .view.active { display: block; }
     .bottom-nav {
@@ -161,9 +219,9 @@
       background: none;
       border: none;
       color: var(--muted);
-      font-size: 12px;
+      font-size: 16px;
       padding: 8px 4px;
-      min-height: 54px;
+      min-height: 60px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -172,34 +230,88 @@
       cursor: pointer;
     }
     .nav-btn.active { color: var(--primary); font-weight: 700; }
+
+    /* FAB & Speed Dial */
     .fab {
       position: fixed;
       right: 16px;
-      bottom: calc(68px + env(safe-area-inset-bottom));
-      width: 56px;
-      height: 56px;
+      bottom: calc(74px + env(safe-area-inset-bottom));
+      width: 58px;
+      height: 58px;
       border-radius: 999px;
       border: none;
       background: var(--primary);
-      color: #fff;
-      font-size: 28px;
+      color: var(--btn-fg);
+      font-size: 30px;
       line-height: 1;
-      box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.25);
       cursor: pointer;
-      z-index: 25;
+      z-index: 35;
+      transition: transform 0.2s ease;
     }
-    @media (prefers-color-scheme: dark) {
-      .fab { color: #0b1220; }
+    .fab.open { transform: rotate(45deg); }
+    .fab-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.45);
+      display: none;
+      z-index: 30;
     }
-    code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      background: var(--bg);
-      padding: 2px 5px;
-      border-radius: 4px;
+    .fab-backdrop.open { display: block; }
+    .fab-menu {
+      position: fixed;
+      right: 16px;
+      bottom: calc(144px + env(safe-area-inset-bottom));
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 35;
+      min-width: 190px;
     }
-    ol { margin: 6px 0 0; padding-left: 20px; }
-    li { margin-bottom: 6px; font-size: 14px; }
+    .fab-menu.open { display: flex; }
+    .fab-item {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 10px;
+      min-height: 48px;
+      padding: 10px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+      cursor: pointer;
+    }
+
+    /* Menu list for More */
+    .menu-list {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .menu-row {
+      width: 100%;
+      min-height: 56px;
+      padding: 12px 16px;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      text-align: left;
+    }
+    .menu-row:last-child { border-bottom: none; }
+    .menu-row span.arrow { color: var(--muted); font-size: 18px; }
 
     .tabs {
       display: grid;
@@ -208,28 +320,26 @@
       margin-bottom: 12px;
     }
     .tab-btn {
-      padding: 10px 8px;
-      border-radius: 10px;
+      min-height: 48px;
+      padding: 8px 6px;
+      border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--muted);
-      font-size: 14px;
+      font-size: 16px;
       font-weight: 600;
       cursor: pointer;
     }
     .tab-btn.active {
       background: var(--primary);
-      color: #fff;
+      color: var(--btn-fg);
       border-color: var(--primary);
-    }
-    @media (prefers-color-scheme: dark) {
-      .tab-btn.active { color: #0b1220; }
     }
     .item-card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px 14px;
+      border-radius: 14px;
+      padding: 14px;
       margin-bottom: 10px;
     }
     .item-head {
@@ -239,41 +349,30 @@
       gap: 8px;
       margin-bottom: 6px;
     }
-    .item-title { font-size: 16px; font-weight: 700; }
+    .item-title { font-size: 18px; font-weight: 700; }
     .item-actions {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       margin-top: 10px;
     }
-    .btn.sm {
-      min-height: 36px;
-      padding: 6px 12px;
-      font-size: 13px;
-      width: auto;
-      margin-top: 0;
-    }
-    .btn.danger {
-      background: transparent;
-      color: var(--bad);
-      border: 1px solid var(--bad);
-    }
-    .field { margin-bottom: 10px; }
+    .field { margin-bottom: 12px; }
     .field label {
       display: block;
-      font-size: 13px;
+      font-size: 16px;
       font-weight: 600;
       color: var(--muted);
       margin-bottom: 4px;
     }
     .field input, .field select, .field textarea {
       width: 100%;
+      min-height: 48px;
       padding: 10px 12px;
-      border-radius: 10px;
+      border-radius: 12px;
       border: 1px solid var(--border);
       background: var(--bg);
       color: var(--text);
-      font-size: 15px;
+      font-size: 16px;
       font-family: inherit;
     }
     .grid-2 {
@@ -298,7 +397,7 @@
       max-height: 88vh;
       overflow-y: auto;
       border-radius: 18px 18px 0 0;
-      padding: 16px 16px 28px;
+      padding: 16px 16px 32px;
       border-top: 1px solid var(--border);
     }
     .modal-head {
@@ -306,21 +405,25 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 12px;
+      gap: 8px;
     }
-    .modal-title { font-size: 18px; font-weight: 700; color: var(--primary); }
+    .modal-title { font-size: 19px; font-weight: 700; color: var(--primary); }
     .close-btn {
+      min-height: 48px;
+      min-width: 72px;
       background: none;
       border: 1px solid var(--border);
       color: var(--text);
-      border-radius: 8px;
-      padding: 4px 10px;
-      font-size: 14px;
+      border-radius: 12px;
+      padding: 6px 12px;
+      font-size: 16px;
+      font-weight: 600;
       cursor: pointer;
     }
     .pill-status {
-      font-size: 12px;
+      font-size: 16px;
       font-weight: 700;
-      padding: 2px 8px;
+      padding: 4px 10px;
       border-radius: 999px;
       white-space: nowrap;
     }
@@ -332,12 +435,11 @@
       text-align: center;
       padding: 20px 12px;
       color: var(--muted);
-      font-size: 14px;
+      font-size: 16px;
       background: var(--card);
       border: 1px dashed var(--border);
       border-radius: 12px;
     }
-
     .timeline-item {
       border-left: 3px solid var(--primary);
       padding: 6px 0 6px 12px;
@@ -347,7 +449,7 @@
     .timeline-item::before {
       content: '';
       position: absolute;
-      left: -6px; top: 10px;
+      left: -6px; top: 12px;
       width: 9px; height: 9px;
       border-radius: 50%;
       background: var(--primary);
@@ -361,69 +463,96 @@
     .photo-card {
       background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
       overflow: hidden;
     }
     .photo-card img {
       width: 100%;
-      height: 110px;
+      height: 120px;
       object-fit: cover;
       display: block;
     }
-    .photo-meta { padding: 6px 8px; font-size: 12px; color: var(--muted); }
+    .photo-meta { padding: 8px; font-size: 16px; color: var(--muted); }
     .rem-card {
-      border-left: 4px solid var(--warn);
+      border-left: 5px solid var(--warn);
       background: var(--card);
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin-bottom: 8px;
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
       border-top: 1px solid var(--border);
       border-right: 1px solid var(--border);
       border-bottom: 1px solid var(--border);
     }
     .rem-card.urgent { border-left-color: var(--bad); }
     .rem-card.info { border-left-color: var(--primary); }
+    details.adv-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--card);
+      margin-bottom: 10px;
+    }
+    details.adv-box summary {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary);
+      min-height: 36px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .theme-seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .theme-btn {
+      min-height: 48px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .theme-btn.active {
+      background: var(--primary);
+      color: var(--btn-fg);
+      border-color: var(--primary);
+    }
   </style>
 </head>
 <body>
   <header>
-    <div>
-      <h1>智慧店面租賃管理</h1>
-      <p class="sub">Android 單機離線 PWA（無雲端・無登入・無審核）</p>
-    </div>
-    <span class="ver-pill">v5.1.0（步驟 5）</span>
+    <h1 id="pageTitle">總覽</h1>
+    <span class="ver-pill">v6.0.0</span>
   </header>
 
-  <div id="backupBanner" class="banner warn">
-    <div id="backupBannerText">正在檢查備份狀態…</div>
+  <div id="backupBanner" class="banner">
+    <div id="backupBannerText"></div>
   </div>
 
   <!-- 總覽 -->
   <section id="view-dashboard" class="view active">
+    <div id="kpiGrid" class="kpi-grid">
+      <div class="kpi-card full"><span class="kpi-label">本月應收租金</span><span class="kpi-value" id="kpiMonthDue">NT$ 0</span></div>
+      <div class="kpi-card"><span class="kpi-label">本月已收</span><span class="kpi-value ok" id="kpiMonthPaid">NT$ 0</span></div>
+      <div class="kpi-card"><span class="kpi-label">本月欠款</span><span class="kpi-value bad" id="kpiMonthBal">NT$ 0</span></div>
+      <div class="kpi-card"><span class="kpi-label">逾期筆數</span><span class="kpi-value bad" id="kpiOverdueCnt">0 筆</span></div>
+      <div class="kpi-card"><span class="kpi-label">60 天內到期租約</span><span class="kpi-value warn" id="kpiExpiringCnt">0 件</span></div>
+    </div>
+
     <div class="card">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <div style="font-weight:700;">目前本機資料與附件統計</div>
-        <button id="btnRefreshCounts" class="btn secondary" style="width:auto; min-height:36px; padding:4px 10px; margin-top:0; font-size:13px;">重新整理</button>
-      </div>
+      <div style="font-weight:700; font-size:18px; margin-bottom:6px;">待辦事項</div>
+      <div id="dashTasksList"><div class="detail">目前沒有未完成的待辦事項。</div></div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700; font-size:18px;">資料統計</div>
       <div id="statsGrid" class="stats-grid"></div>
-      <div id="countsDetail" class="kv" style="margin-top:12px;"></div>
-    </div>
-
-    <div class="card">
-      <div style="font-weight:700; margin-bottom:8px;">自我測試面板（步驟 1 完整 10 項＋步驟 2｜隔離資料庫）</div>
-      <button id="btnRun" class="btn">▶ 執行步驟 1（10項）＋步驟 2 全部自我測試</button>
-      <div id="testLiveStatus" class="detail" style="margin-top:8px; font-weight:600;">尚未執行自我測試（不會影響正式資料）。</div>
-      <div id="testErrorBox" style="display:none; margin-top:8px; padding:10px 12px; border-radius:8px; background:var(--bad-bg); color:var(--bad); font-size:13px; white-space:pre-wrap; word-break:break-word;"></div>
-      <button id="btnReset" class="btn secondary">清空正式資料庫並重新建立</button>
-    </div>
-
-    <div id="summaryCard" class="card" style="display:none;">
-      <div id="summaryText" class="summary"></div>
-      <div id="metaInfo" class="kv"></div>
-    </div>
-
-    <div id="resultsCard" class="card" style="display:none;">
-      <div id="resultsList"></div>
+      <div id="countsDetail" style="display:none;"></div>
     </div>
   </section>
 
@@ -467,12 +596,15 @@
 
     <div id="btab-invoices">
       <div class="card" style="padding:12px;">
-        <div class="grid-2" style="margin-bottom:8px;">
-          <input id="genUntilDate" type="date" style="padding:10px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:14px;" />
-          <button id="btnGenInvoices" class="btn sm" style="width:100%;">產生至該日帳單</button>
-        </div>
         <button id="btnNewPayment" class="btn">＋ 新增收款（自動沖抵）</button>
       </div>
+      <details class="adv-box">
+        <summary>進階選項：產生至該日帳單</summary>
+        <div class="grid-2" style="margin-top:10px;">
+          <input id="genUntilDate" type="date" style="min-height:48px; padding:10px; border-radius:12px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:16px;" />
+          <button id="btnGenInvoices" class="btn secondary sm" style="width:100%; margin-top:0;">產生帳單</button>
+        </div>
+      </details>
       <div id="invoicesList"></div>
     </div>
 
@@ -528,32 +660,82 @@
     </div>
   </section>
 
-  <!-- 更多（備份／還原／安裝說明） -->
+  <!-- 更多 -->
   <section id="view-more" class="view">
-    <div class="card">
-      <div style="font-weight:700; margin-bottom:8px;">一鍵 ZIP 完整匯出／匯入（含照片）</div>
-      <button id="btnAddSamplePhoto" class="btn secondary" style="margin-top:0;">📷 放入 1 張測試照片到本機資料庫</button>
-      <button id="btnExportZip" class="btn" style="margin-top:8px;">⬇ 一鍵匯出完整備份（.zip）</button>
-      <button id="btnImportZip" class="btn secondary">⬆ 選擇備份檔完整還原（.zip）</button>
-      <input id="fileImportZip" type="file" accept=".zip,application/zip" style="display:none;" />
-      <div id="manualStatus" class="detail" style="margin-top:8px;"></div>
+    <div id="moreMenuView">
+      <div class="card">
+        <div style="font-weight:700; font-size:18px; margin-bottom:4px;">外觀模式</div>
+        <div class="theme-seg">
+          <button class="theme-btn" data-theme-opt="system">跟隨手機</button>
+          <button class="theme-btn" data-theme-opt="light">淺色</button>
+          <button class="theme-btn" data-theme-opt="dark">深色</button>
+        </div>
+      </div>
+
+      <div class="menu-list">
+        <button class="menu-row" onclick="window._showMoreSub('backup')"><span>備份與還原</span><span class="arrow">›</span></button>
+        <button class="menu-row" onclick="window._showMoreSub('reports')"><span>報表（預留）</span><span class="arrow">›</span></button>
+        <button class="menu-row" onclick="window._showMoreSub('advanced')"><span>進階</span><span class="arrow">›</span></button>
+        <button class="menu-row" onclick="window._showMoreSub('about')"><span>關於</span><span class="arrow">›</span></button>
+      </div>
     </div>
 
-    <div class="card">
-      <div style="font-weight:700; margin-bottom:6px;">PWA 離線外殼狀態</div>
-      <div id="pwaStatus" class="kv"></div>
+    <div id="moreSub-backup" style="display:none;">
+      <button class="btn secondary" style="margin-top:0; margin-bottom:12px;" onclick="window._showMoreSub('menu')">← 返回選單</button>
+      <div class="card">
+        <div style="font-weight:700; font-size:18px; margin-bottom:10px;">備份與還原（ZIP 含照片）</div>
+        <button id="btnExportZip" class="btn">⬇ 一鍵匯出完整備份（.zip）</button>
+        <button id="btnImportZip" class="btn secondary">⬆ 選擇備份檔完整還原（.zip）</button>
+        <input id="fileImportZip" type="file" accept=".zip,application/zip" style="display:none;" />
+        <div id="manualStatus" class="detail" style="margin-top:10px;"></div>
+      </div>
     </div>
 
-    <div class="card">
-      <div style="font-weight:700; margin-bottom:6px;">免費部署與 Android 安裝摘要</div>
-      <ol>
-        <li>將本檔命名為 <code>index.html</code>，上傳至免費的 <strong>GitHub Pages</strong> 或 <strong>Cloudflare Pages</strong>。</li>
-        <li>用 Android <strong>Chrome</strong> 開啟網址。</li>
-        <li>點右上角 <code>⋮</code> → <strong>加到主畫面</strong>（或「安裝應用程式」）。</li>
-      </ol>
+    <div id="moreSub-reports" style="display:none;">
+      <button class="btn secondary" style="margin-top:0; margin-bottom:12px;" onclick="window._showMoreSub('menu')">← 返回選單</button>
+      <div class="card">
+        <div style="font-weight:700; font-size:18px; margin-bottom:6px;">報表（預留）</div>
+        <div class="detail">此區塊預留給後續年度收支彙總與匯出報表功能。</div>
+      </div>
+    </div>
+
+    <div id="moreSub-advanced" style="display:none;">
+      <button class="btn secondary" style="margin-top:0; margin-bottom:12px;" onclick="window._showMoreSub('menu')">← 返回選單</button>
+      <div class="card">
+        <div style="font-weight:700; font-size:18px; margin-bottom:8px;">自我測試（隔離資料庫）</div>
+        <button id="btnRun" class="btn">▶ 執行全部自我測試</button>
+        <div id="testLiveStatus" class="detail" style="margin-top:8px; font-weight:600;">尚未執行自我測試（不會影響正式資料）。</div>
+        <div id="testErrorBox" style="display:none; margin-top:8px; padding:10px 12px; border-radius:8px; background:var(--bad-bg); color:var(--bad); font-size:16px; white-space:pre-wrap; word-break:break-word;"></div>
+      </div>
+      <div id="summaryCard" class="card" style="display:none;">
+        <div id="summaryText" class="summary"></div>
+        <div id="metaInfo" class="kv"></div>
+      </div>
+      <div id="resultsCard" class="card" style="display:none;">
+        <div id="resultsList"></div>
+      </div>
+
+      <div class="card" style="border-color:var(--bad);">
+        <div style="font-weight:700; font-size:18px; color:var(--bad); margin-bottom:8px;">危險操作</div>
+        <div class="detail" style="margin-bottom:10px;">清空後將無法復原，建議先匯出 ZIP 備份。</div>
+        <button id="btnReset" class="btn danger">清空正式資料庫</button>
+      </div>
+      <button id="btnRefreshCounts" style="display:none;"></button>
+      <button id="btnAddSamplePhoto" style="display:none;"></button>
+    </div>
+
+    <div id="moreSub-about" style="display:none;">
+      <button class="btn secondary" style="margin-top:0; margin-bottom:12px;" onclick="window._showMoreSub('menu')">← 返回選單</button>
+      <div class="card">
+        <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
+        <div class="kv">
+          <span>版本</span><span>v6.0.0</span>
+          <span>資料庫版本</span><span>v1</span>
+          <span>時區</span><span>Asia/Taipei (UTC+8)</span>
+        </div>
+      </div>
     </div>
   </section>
-
 
   <!-- 共用表單彈窗 -->
   <div id="modalBackdrop" class="modal-backdrop">
@@ -566,7 +748,14 @@
     </div>
   </div>
 
-  <button id="fabQuick" class="fab" title="快速新增">＋</button>
+  <div id="fabBackdrop" class="fab-backdrop"></div>
+  <div id="fabMenu" class="fab-menu">
+    <button class="fab-item" id="fabPay">💰 收款</button>
+    <button class="fab-item" id="fabEvent">📝 事件</button>
+    <button class="fab-item" id="fabPhoto">📷 拍照存證</button>
+    <button class="fab-item" id="fabTask">☑️ 待辦</button>
+  </div>
+  <button id="fabQuick" class="fab" title="快速新增" aria-label="快速新增">＋</button>
 
   <nav class="bottom-nav" aria-label="主導覽">
     <button class="nav-btn active" data-view="dashboard"><span>📊</span><span>總覽</span></button>
@@ -580,7 +769,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v5.1.0';
+  const APP_VERSION = 'v6.0.0';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 1;
@@ -1046,38 +1235,59 @@
     const el = document.getElementById('backupBanner');
     const txt = document.getElementById('backupBannerText');
     if (st.overdue) {
-      el.className = 'banner warn';
+      el.style.display = 'flex';
       txt.textContent = st.last
-        ? `⚠️ 距離上次備份已超過 ${st.daysSince} 天（${toROC(st.last)}），請盡快匯出 ZIP 備份。`
-        : '⚠️ 尚未建立任何 ZIP 備份，請記得定期匯出備份檔。';
+        ? `⚠️ 已超過 ${st.daysSince} 天未備份，請前往「更多 → 備份與還原」匯出。`
+        : '⚠️ 尚未建立備份，請前往「更多 → 備份與還原」匯出 ZIP。';
     } else {
-      el.className = 'banner ok';
-      txt.textContent = `✅ 備份正常：上次備份日期 ${toROC(st.last)}（${st.daysSince} 天前）`;
+      el.style.display = 'none';
+      txt.textContent = '';
     }
   }
 
-  async function refreshStats() {
-    const counts = {};
-    for (const s of STORES) counts[s] = (await getAll(s)).length;
+  window.refreshStats = refreshStats; async function refreshStats() {
+    const today = todayTaipei();
+    const curMonth = today.slice(0, 7);
+    const [props, tenants, leases, payments, balances, tasks] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('leases'),
+      getAll('rent_payments'), getInvoiceBalances(null, today), getAll('tasks')
+    ]);
 
-    const totalRecords = Object.entries(counts)
-      .filter(([k]) => !['document_blobs', 'audit_logs', 'meta'].includes(k))
-      .reduce((acc, [, v]) => acc + v, 0);
+    const propCnt = props.filter((x) => !x.voided_at).length;
+    const tenCnt = tenants.filter((x) => !x.voided_at).length;
+    const invCnt = balances.filter((x) => !x.voided_at && x.status !== 'void').length;
+    const payCnt = payments.filter((x) => !x.voided_at && x.status !== 'void').length;
+
+    const monthInvs = balances.filter((b) => !b.voided_at && b.status !== 'void' && (b.period_month || '').slice(0, 7) === curMonth);
+    const monthDue = round2(monthInvs.reduce((s, b) => s + Number(b.amount_due || 0), 0));
+    const monthPaid = round2(monthInvs.reduce((s, b) => s + Number(b.paid || 0), 0));
+    const monthBal = round2(monthInvs.reduce((s, b) => s + Math.max(0, Number(b.balance || 0)), 0));
+    const overdueCnt = balances.filter((b) => !b.voided_at && b.status === 'open' && b.display_status === 'overdue').length;
+    const expiringCnt = leases.filter((l) => {
+      if (l.voided_at || !['active', 'terminating'].includes(l.status)) return false;
+      const diff = Math.round((parseISO(l.end_date) - parseISO(today)) / 86400000);
+      return diff >= 0 && diff <= 60;
+    }).length;
+
+    document.getElementById('kpiMonthDue').textContent = fmtMoney(monthDue);
+    document.getElementById('kpiMonthPaid').textContent = fmtMoney(monthPaid);
+    document.getElementById('kpiMonthBal').textContent = fmtMoney(monthBal);
+    document.getElementById('kpiOverdueCnt').textContent = `${overdueCnt} 筆`;
+    document.getElementById('kpiExpiringCnt').textContent = `${expiringCnt} 件`;
+
+    const openTasks = tasks.filter((t) => !t.voided_at && t.status !== 'done').slice(0, 5);
+    document.getElementById('dashTasksList').innerHTML = openTasks.length
+      ? openTasks.map((tk) => `<div class="row"><div><strong>${esc(tk.title)}</strong>${tk.due_date ? `<div class="detail">期限：${toROC(tk.due_date)}</div>` : ''}</div><button class="btn secondary sm" onclick="window._toggleTask('${tk.id}').then(() => refreshStats())">完成</button></div>`).join('')
+      : '<div class="detail">目前沒有未完成的待辦事項。</div>';
 
     document.getElementById('statsGrid').innerHTML = `
-      <div class="stat-box"><div class="stat-num">${counts.properties}</div><div class="stat-lbl">店面</div></div>
-      <div class="stat-box"><div class="stat-num">${counts.leases}</div><div class="stat-lbl">租約</div></div>
-      <div class="stat-box"><div class="stat-num">${counts.document_blobs}</div><div class="stat-lbl">附件照片</div></div>
+      <div class="stat-box"><div class="stat-num">${propCnt}</div><div class="stat-lbl">店面</div></div>
+      <div class="stat-box"><div class="stat-num">${tenCnt}</div><div class="stat-lbl">租客</div></div>
+      <div class="stat-box"><div class="stat-num">${invCnt}</div><div class="stat-lbl">帳單</div></div>
+      <div class="stat-box"><div class="stat-num">${payCnt}</div><div class="stat-lbl">收款</div></div>
     `;
-    document.getElementById('countsDetail').innerHTML = `
-      <span>版本號</span><span>${APP_VERSION}（DB v${DB_VERSION}）</span>
-      <span>租客 / 帳單 / 收款</span><span>${counts.tenants} / ${counts.rent_invoices} / ${counts.rent_payments}</span>
-      <span>押金 / 事件 / 案件</span><span>${counts.deposits} / ${counts.events} / ${counts.cases}</span>
-      <span>附件檔案（documents / blobs）</span><span>${counts.documents} / ${counts.document_blobs}</span>
-      <span>稽核紀錄（audit_logs）</span><span>${counts.audit_logs} 筆</span>
-      <span>業務資料總計</span><span>${totalRecords} 筆</span>
-    `;
-    document.getElementById('propCountInline').textContent = counts.properties;
+    const propInline = document.getElementById('propCountInline');
+    if (propInline) propInline.textContent = propCnt;
   }
 
   /* =========================================================
@@ -2234,28 +2444,68 @@
   /* =========================================================
    * 導覽、PWA 與事件
    * ========================================================= */
+  const PAGE_TITLES = {
+    dashboard: '總覽', properties: '店面', billing: '租金', calendar: '行事曆', more: '更多'
+  };
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.view;
       document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${target}`));
+      const pt = document.getElementById('pageTitle');
+      if (pt) pt.textContent = PAGE_TITLES[target] || '總覽';
+      closeFabMenu();
       if (target === 'dashboard') refreshStats();
       if (target === 'properties') renderPropertiesSection();
       if (target === 'billing') renderBillingSection();
       if (target === 'calendar') renderCalendarSection();
-      if (target === 'more') refreshPwaStatus();
+      if (target === 'more') window._showMoreSub('menu');
     });
   });
 
-  document.getElementById('fabQuick').addEventListener('click', () => {
-    window._openPaymentModal();
+  window._showMoreSub = (sub) => {
+    document.getElementById('moreMenuView').style.display = sub === 'menu' ? 'block' : 'none';
+    ['backup', 'reports', 'advanced', 'about'].forEach((k) => {
+      const el = document.getElementById(`moreSub-${k}`);
+      if (el) el.style.display = sub === k ? 'block' : 'none';
+    });
+  };
+
+  function applyTheme(mode) {
+    const root = document.documentElement;
+    if (mode === 'light' || mode === 'dark') root.setAttribute('data-theme', mode);
+    else root.removeAttribute('data-theme');
+    try { localStorage.setItem('lease_theme_mode', mode); } catch (_) {}
+    document.querySelectorAll('[data-theme-opt]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.themeOpt === mode);
+    });
+  }
+  document.querySelectorAll('[data-theme-opt]').forEach((b) => {
+    b.addEventListener('click', () => applyTheme(b.dataset.themeOpt));
   });
+  try { applyTheme(localStorage.getItem('lease_theme_mode') || 'system'); } catch (_) { applyTheme('system'); }
+
+  function closeFabMenu() {
+    document.getElementById('fabQuick').classList.remove('open');
+    document.getElementById('fabMenu').classList.remove('open');
+    document.getElementById('fabBackdrop').classList.remove('open');
+  }
+  document.getElementById('fabQuick').addEventListener('click', () => {
+    const open = document.getElementById('fabMenu').classList.toggle('open');
+    document.getElementById('fabQuick').classList.toggle('open', open);
+    document.getElementById('fabBackdrop').classList.toggle('open', open);
+  });
+  document.getElementById('fabBackdrop').addEventListener('click', closeFabMenu);
+  document.getElementById('fabPay').addEventListener('click', () => { closeFabMenu(); window._openPaymentModal(); });
+  document.getElementById('fabEvent').addEventListener('click', () => { closeFabMenu(); window._openEventModal(null); });
+  document.getElementById('fabPhoto').addEventListener('click', () => { closeFabMenu(); document.getElementById('filePhotoEvidence').click(); });
+  document.getElementById('fabTask').addEventListener('click', () => { closeFabMenu(); document.getElementById('btnNewTask').click(); });
 
   function refreshPwaStatus() {
     const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     const swSupported = 'serviceWorker' in navigator;
     const isHttp = location.protocol === 'https:' || location.hostname === 'localhost';
-    document.getElementById('pwaStatus').innerHTML = `
+    const _ps = document.getElementById('pwaStatus'); if (!_ps) return; _ps.innerHTML = `
       <span>目前開啟方式</span><span>${standalone ? '已安裝（Standalone）' : '瀏覽器分頁'}</span>
       <span>協定環境</span><span>${isHttp ? 'HTTPS / 本機（可安裝 PWA）' : '本機檔案（需部署至 HTTPS 才可安裝）'}</span>
       <span>Service Worker 支援</span><span>${swSupported ? '支援' : '不支援'}</span>
@@ -2309,6 +2559,11 @@
   document.getElementById('btnRefreshCounts').addEventListener('click', () => refreshStats());
   document.getElementById('btnRun').addEventListener('click', () => runSelfTests());
   document.getElementById('btnReset').addEventListener('click', async () => {
+    const ans = prompt('此操作將清空所有正式資料且無法復原。\n請輸入「確認清空」四個字以繼續：');
+    if (ans !== '確認清空') {
+      if (ans !== null) alert('輸入不正確，已取消清空操作。');
+      return;
+    }
     await resetDB(); await openDB(); await refreshBackupBanner(); await refreshStats();
     document.getElementById('summaryCard').style.display = 'block';
     document.getElementById('resultsCard').style.display = 'none';
