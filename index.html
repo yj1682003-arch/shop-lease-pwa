@@ -1965,14 +1965,22 @@
     }).join('') : '<div class="empty-box"><strong>尚無租金帳單</strong><br/>步驟 1：建立租約 → 步驟 2：系統會依起帳日自動列出應收帳單。</div>';
 
     const payDocs = await getAll('documents');
+    // 先依租約計算「與退款彈窗完全一致」的可退預收款餘額（getLeasePrepaymentBalance）
+    const leasePrepayMap = new Map();
+    const uniqueLeaseIds = [...new Set(payments.map((x) => x.lease_id).filter(Boolean))];
+    for (const lid of uniqueLeaseIds) {
+      leasePrepayMap.set(lid, await getLeasePrepaymentBalance(lid));
+    }
     const payList = payments.sort((a, b) => b.paid_on.localeCompare(a.paid_on));
     document.getElementById('paymentsList').innerHTML = payList.length ? payList.map((pay) => {
       const l = leaseMap.get(pay.lease_id);
       const p = l ? propMap.get(l.property_id) : null;
       const isRefund = pay.kind === 'refund';
       const total = round2(Number(pay.cash_amount) + Number(pay.withholding_tax) + Number(pay.nhi_premium));
+      const leasePrepay = round2(Math.max(0, leasePrepayMap.get(pay.lease_id) || 0));
       const used = isRefund ? 0 : allocs.filter((pa) => pa.payment_id === pay.id && !pa.voided_at).reduce((s, pa) => s + Number(pa.amount), 0);
-      const unalloc = isRefund ? 0 : round2(total - used);
+      const rawUnalloc = isRefund ? 0 : round2(Math.max(0, total - used));
+      const unalloc = isRefund ? 0 : round2(Math.min(rawUnalloc, leasePrepay));
       const isVoid = pay.status === 'void' || !!pay.voided_at;
       const proofCnt = payDocs.filter((d) => !d.voided_at && d.entity_type === 'payment' && d.entity_id === pay.id).length;
       const methodLabel = PAY_METHOD_LABEL[pay.method] || pay.method || '匯款／轉帳';
@@ -1983,7 +1991,7 @@
               <div class="item-title">${esc(p ? p.code : '租約')}｜${isRefund ? '退款 ' : ''}${fmtMoney(total)}</div>
               <div class="detail">${isRefund ? '退款日' : '收款日'} ${toROC(pay.paid_on)}｜方式：${esc(methodLabel)}${proofCnt ? `｜證明 ${proofCnt} 張` : ''}</div>
               ${!isRefund ? `<div class="detail">現金 ${fmtMoney(pay.cash_amount)} / 扣稅 ${fmtMoney(pay.withholding_tax)} / 健保 ${fmtMoney(pay.nhi_premium)}</div>` : `<div class="detail">${esc(pay.reference_no || '預收款退款')}</div>`}
-              ${!isVoid && !isRefund && unalloc > 0 ? `<div class="detail" style="color:var(--ok);">未分配預收餘額：${fmtMoney(unalloc)}</div>` : ''}
+              ${!isVoid && !isRefund && unalloc > 0 ? `<div class="detail" style="color:var(--ok);">可退預收款餘額：${fmtMoney(unalloc)}</div>` : ''}
               ${isVoid ? `<div class="detail" style="color:var(--bad);">已沖銷原因：${esc(pay.reversal_reason || '未填')}</div>` : ''}
             </div>
             <span class="pill-status ${isVoid ? 'st-void' : (isRefund ? 'st-partial' : 'st-paid')}">${isVoid ? '已沖銷' : (isRefund ? '已退款' : '有效')}</span>
