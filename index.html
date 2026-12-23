@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.0.1）</title>
+  <title>智慧店面租賃管理（v6.0.7 匯出還原強化版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -90,6 +90,60 @@
       padding: 14px;
       margin-bottom: 12px;
     }
+
+    .diag-err-banner {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 9999;
+      background: #b42318;
+      color: #ffffff;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-weight: 700;
+      display: none;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+      word-break: break-word;
+    }
+    .diag-err-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .diag-err-banner button {
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.7);
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .diag-boot-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    .diag-steps {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .diag-step {
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .diag-step.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+    .diag-step.fail { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+    .diag-step.timeout { border-color: var(--warn); color: var(--warn); background: var(--warn-bg); }
+    .diag-step.pending { color: var(--muted); }
+
     .banner {
       border-radius: 12px;
       padding: 12px 14px;
@@ -533,9 +587,26 @@
   </style>
 </head>
 <body>
+  <div id="diagErrorBanner" class="diag-err-banner" role="alert">
+    <div id="diagErrorText"></div>
+    <div class="diag-err-actions">
+      <button type="button" id="btnCopyDiagErr">複製</button>
+      <button type="button" id="btnCloseDiagErr">關閉</button>
+    </div>
+  </div>
+  <div id="diagBootBar" class="diag-boot-bar">
+    <div id="diagBootSummary" style="font-weight:700;">啟動診斷：準備中…</div>
+    <div class="diag-steps">
+      <div id="diagStep-open" class="diag-step pending">1. 資料庫開啟：等待中</div>
+      <div id="diagStep-upgrade" class="diag-step pending">2. 資料庫升級：等待中</div>
+      <div id="diagStep-bind" class="diag-step pending">3. 事件綁定：等待中</div>
+      <div id="diagStep-render" class="diag-step pending">4. 畫面繪製：等待中</div>
+    </div>
+    <div id="diagBootReason" class="detail" style="display:none; color:var(--bad); font-weight:700;"></div>
+  </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.0.1</span>
+    <span class="ver-pill">v6.0.7</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -550,6 +621,7 @@
       <div class="kpi-card"><span class="kpi-label">本月欠款</span><span class="kpi-value bad" id="kpiMonthBal">NT$ 0</span></div>
       <div class="kpi-card"><span class="kpi-label">逾期筆數</span><span class="kpi-value bad" id="kpiOverdueCnt">0 筆</span></div>
       <div class="kpi-card"><span class="kpi-label">60 天內到期租約</span><span class="kpi-value warn" id="kpiExpiringCnt">0 件</span></div>
+      <div class="kpi-card full"><span class="kpi-label">預收款餘額</span><span class="kpi-value ok" id="kpiCreditBalance">NT$ 0</span></div>
     </div>
 
     <div class="card">
@@ -734,8 +806,8 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.0.1</span>
-          <span>資料庫版本</span><span>v1</span>
+          <span>版本</span><span>v6.0.7</span>
+          <span>資料庫版本</span><span>v2</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
       </div>
@@ -774,33 +846,79 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.0.1';
+  const APP_VERSION = 'v6.0.7';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
 
-  function showGlobalError(msg) {
+  const _diagState = {
+    open: { state: 'pending', label: '1. 資料庫開啟' },
+    upgrade: { state: 'pending', label: '2. 資料庫升級' },
+    bind: { state: 'pending', label: '3. 事件綁定' },
+    render: { state: 'pending', label: '4. 畫面繪製' },
+    stopped: false
+  };
+
+  function setDiagStep(stepKey, status, detail = '') {
+    const st = _diagState[stepKey];
+    if (!st) return;
+    st.state = status;
+    const statusText = status === 'ok' ? '成功' : status === 'fail' ? '失敗' : status === 'timeout' ? '逾時' : '進行中';
+    const el = document.getElementById(`diagStep-${stepKey}`);
+    const sum = document.getElementById('diagBootSummary');
+    const reasonEl = document.getElementById('diagBootReason');
+    if (el) {
+      el.className = `diag-step ${status}`;
+      el.textContent = `${st.label}：${statusText}${detail ? '（' + detail + '）' : ''}`;
+    }
+    if (status === 'fail' || status === 'timeout') {
+      _diagState.stopped = true;
+      if (sum) sum.textContent = `啟動診斷：停在「${st.label}」${statusText}`;
+      if (reasonEl) {
+        reasonEl.style.display = 'block';
+        reasonEl.textContent = `${statusText}原因：${detail || '未知錯誤'}`;
+      }
+    } else if (!_diagState.stopped && sum) {
+      const doneCnt = ['open', 'upgrade', 'bind', 'render'].filter((k) => _diagState[k].state === 'ok').length;
+      sum.textContent = doneCnt === 4 ? '啟動診斷：4 步驟皆完成' : `啟動診斷：已完成 ${doneCnt} / 4 步驟`;
+    }
+  }
+
+  function showGlobalError(msg, loc = '') {
+    const locSuffix = loc ? ` [${loc}]` : '';
+    const bannerText = `❌ 錯誤${locSuffix}：${msg}`;
+    const banner = document.getElementById('diagErrorBanner');
+    const textEl = document.getElementById('diagErrorText');
+    if (banner && textEl) {
+      textEl.textContent = bannerText;
+      banner.style.display = 'flex';
+    }
     const errBox = document.getElementById('testErrorBox');
     const live = document.getElementById('testLiveStatus');
     if (errBox) {
       errBox.style.display = 'block';
-      errBox.textContent = `❌ 執行錯誤：${msg}`;
+      errBox.textContent = bannerText;
     }
     if (live) live.textContent = '測試或操作發生錯誤';
   }
 
   window.addEventListener('error', (ev) => {
-    showGlobalError(ev.message || '未預期的腳本錯誤');
+    const file = ev && ev.filename ? ev.filename.split('/').pop() : 'index.html';
+    const loc = `${file}:${ev && ev.lineno ? ev.lineno : 0}:${ev && ev.colno ? ev.colno : 0}`;
+    const msg = (ev && ev.message) || (ev && ev.error && ev.error.message) || '未預期的腳本錯誤';
+    showGlobalError(msg, loc);
   });
   window.addEventListener('unhandledrejection', (ev) => {
-    const reason = ev.reason && (ev.reason.message || String(ev.reason)) || 'Promise 未處理拒絕';
-    showGlobalError(reason);
+    const r = ev && ev.reason;
+    const msg = (r && (r.message || String(r))) || 'Promise 未處理拒絕';
+    const stackLine = (r && r.stack && r.stack.split('\n')[1]) ? r.stack.split('\n')[1].trim() : 'unhandledrejection';
+    showGlobalError(msg, stackLine);
   });
 
   const STORES = [
     'properties', 'tenants', 'leases', 'lease_rent_terms',
     'deposits', 'deposit_transactions', 'rent_invoices',
-    'rent_adjustments', 'rent_payments', 'payment_allocations',
+    'rent_adjustments', 'rent_payments', 'payment_allocations', 'payment_refunds',
     'cases', 'events', 'maintenance_requests', 'inspections',
     'expenses', 'tasks', 'documents', 'document_blobs',
     'notifications', 'audit_logs', 'meta'
@@ -1030,43 +1148,198 @@
   let _db = null;
   function openDB(dbName = DB_NAME) {
     if (_dbs.has(dbName)) return Promise.resolve(_dbs.get(dbName));
+    if (typeof indexedDB === 'undefined') {
+      const err = new Error('此瀏覽器不支援 IndexedDB 儲存功能');
+      return Promise.reject(err);
+    }
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(dbName, DB_VERSION);
-      req.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        for (const name of STORES) {
-          if (!db.objectStoreNames.contains(name)) {
-            const keyPath = name === 'meta' ? 'key' : 'id';
-            const store = db.createObjectStore(name, { keyPath });
-            if (name === 'properties') store.createIndex('code', 'code', { unique: true });
-            if (name === 'leases') { store.createIndex('property_id', 'property_id'); store.createIndex('tenant_id', 'tenant_id'); }
-            if (name === 'lease_rent_terms') store.createIndex('lease_id', 'lease_id');
-            if (name === 'deposits') store.createIndex('lease_id', 'lease_id', { unique: true });
-            if (name === 'deposit_transactions') store.createIndex('deposit_id', 'deposit_id');
-            if (name === 'rent_invoices') { store.createIndex('lease_id', 'lease_id'); store.createIndex('period_month', 'period_month'); }
-            if (name === 'rent_adjustments') store.createIndex('invoice_id', 'invoice_id');
-            if (name === 'rent_payments') { store.createIndex('lease_id', 'lease_id'); store.createIndex('client_request_id', 'client_request_id', { unique: true }); }
-            if (name === 'payment_allocations') { store.createIndex('payment_id', 'payment_id'); store.createIndex('invoice_id', 'invoice_id'); }
-            if (name === 'events') store.createIndex('lease_id', 'lease_id');
-            if (name === 'cases') store.createIndex('lease_id', 'lease_id');
-            if (name === 'documents') store.createIndex('entity_id', 'entity_id');
-            if (name === 'notifications') store.createIndex('dedupe_key', 'dedupe_key', { unique: true });
+      let settled = false;
+      let timer = null;
+      let upgradeFailedReason = '';
+
+      const finishReject = (err, isTimeout = false) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (isTimeout) err.isTimeout = true;
+        reject(err);
+      };
+      const finishResolve = (db) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        resolve(db);
+      };
+
+      let req;
+      try {
+        req = indexedDB.open(dbName, DB_VERSION);
+      } catch (e) {
+        finishReject(new Error('開啟資料庫失敗：' + (e && e.message ? e.message : String(e))));
+        return;
+      }
+
+      timer = setTimeout(() => {
+        const msg = '開啟資料庫逾時（超過 5 秒未回應，請關閉其他分頁或 APP 後重新整理）';
+        if (dbName === DB_NAME) {
+          if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', 'timeout', msg);
+          else setDiagStep('open', 'timeout', msg);
+          showGlobalError(msg, 'openDB.timeout');
+        }
+        finishReject(new Error(msg), true);
+      }, 5000);
+
+      req.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        const tx = event.target.transaction;
+        if (dbName === DB_NAME) setDiagStep('upgrade', 'pending', 'v1→v2 升級中');
+
+        if (!tx) {
+          upgradeFailedReason = '無法取得升級交易（event.target.transaction 為空），已保留原有 v1 資料';
+          if (dbName === DB_NAME) setDiagStep('upgrade', 'fail', upgradeFailedReason);
+          return;
+        }
+
+        tx.onabort = () => {
+          const msg = upgradeFailedReason || '資料庫 v1→v2 升級已中止，原有 v1 資料維持不變';
+          if (dbName === DB_NAME) {
+            setDiagStep('upgrade', 'fail', msg);
+            showGlobalError(msg, 'upgrade.onabort');
           }
+        };
+
+        try {
+          for (const name of STORES) {
+            if (!db.objectStoreNames.contains(name)) {
+              const keyPath = name === 'meta' ? 'key' : 'id';
+              const store = db.createObjectStore(name, { keyPath });
+              if (name === 'properties') store.createIndex('code', 'code', { unique: true });
+              if (name === 'leases') { store.createIndex('property_id', 'property_id'); store.createIndex('tenant_id', 'tenant_id'); }
+              if (name === 'lease_rent_terms') store.createIndex('lease_id', 'lease_id');
+              if (name === 'deposits') store.createIndex('lease_id', 'lease_id', { unique: true });
+              if (name === 'deposit_transactions') store.createIndex('deposit_id', 'deposit_id');
+              if (name === 'rent_invoices') { store.createIndex('lease_id', 'lease_id'); store.createIndex('period_month', 'period_month'); }
+              if (name === 'rent_adjustments') store.createIndex('invoice_id', 'invoice_id');
+              if (name === 'rent_payments') { store.createIndex('lease_id', 'lease_id'); store.createIndex('client_request_id', 'client_request_id', { unique: true }); }
+              if (name === 'payment_allocations') { store.createIndex('payment_id', 'payment_id'); store.createIndex('invoice_id', 'invoice_id'); }
+              if (name === 'payment_refunds') { store.createIndex('payment_id', 'payment_id'); store.createIndex('lease_id', 'lease_id'); }
+              if (name === 'collection_logs') store.createIndex('lease_id', 'lease_id');
+              if (name === 'events') store.createIndex('lease_id', 'lease_id');
+              if (name === 'cases') store.createIndex('lease_id', 'lease_id');
+              if (name === 'documents') store.createIndex('entity_id', 'entity_id');
+              if (name === 'notifications') store.createIndex('dedupe_key', 'dedupe_key', { unique: true });
+            }
+          }
+          if (dbName === DB_NAME) setDiagStep('upgrade', 'ok', 'v1→v2 完成');
+        } catch (err) {
+          upgradeFailedReason = '資料庫 v1→v2 升級失敗（已保留 v1 資料）：' + (err && err.message ? err.message : String(err));
+          try { tx.abort(); } catch (_) {}
+          if (dbName === DB_NAME) {
+            setDiagStep('upgrade', 'fail', upgradeFailedReason);
+            showGlobalError(upgradeFailedReason, 'upgrade');
+          }
+          finishReject(new Error(upgradeFailedReason));
         }
       };
-      req.onsuccess = (e) => { _dbs.set(dbName, e.target.result); if (dbName === DB_NAME) _db = e.target.result; resolve(e.target.result); };
-      req.onerror = () => reject(req.error);
+
+      req.onblocked = () => {
+        const msg = '請關閉其他分頁或 APP 後重新整理';
+        if (dbName === DB_NAME) {
+          setDiagStep('upgrade', 'fail', msg);
+          showGlobalError(msg, 'openDB.onblocked');
+        }
+        finishReject(new Error(msg));
+      };
+
+      req.onsuccess = (e) => {
+        const db = e.target.result;
+        db.onversionchange = () => {
+          try { db.close(); } catch (_) {}
+          _dbs.delete(dbName);
+          if (dbName === DB_NAME) _db = null;
+          showGlobalError('請關閉其他分頁或 APP 後重新整理', 'db.onversionchange');
+        };
+        _dbs.set(dbName, db);
+        if (dbName === DB_NAME) {
+          _db = db;
+          setDiagStep('open', 'ok', `v${db.version}`);
+          if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', 'ok', '已是最新');
+        }
+        finishResolve(db);
+      };
+
+      req.onerror = () => {
+        const raw = req.error && req.error.message ? req.error.message : '開啟資料庫失敗';
+        const msg = upgradeFailedReason || `開啟資料庫失敗：${raw}`;
+        if (dbName === DB_NAME) {
+          if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', 'fail', msg);
+          else setDiagStep('open', 'fail', msg);
+          showGlobalError(msg, 'openDB.onerror');
+        }
+        finishReject(new Error(msg));
+      };
     });
   }
   const _dbs = new Map();
-  function closeDB(dbName = DB_NAME) { const d = _dbs.get(dbName); if (d) { d.close(); _dbs.delete(dbName); } if (dbName === DB_NAME) _db = null; }
-  function resetDB(dbName = DB_NAME) {
-    closeDB(dbName);
+  function closeAllDBs() {
+    for (const [name, d] of Array.from(_dbs.entries())) {
+      try { d.close(); } catch (_) {}
+      _dbs.delete(name);
+    }
+    _db = null;
+  }
+  function closeDB(dbName = DB_NAME) {
+    const d = _dbs.get(dbName);
+    if (d) {
+      try { d.close(); } catch (_) {}
+      _dbs.delete(dbName);
+    }
+    if (dbName === DB_NAME) _db = null;
+  }
+  function resetDB(dbName = DB_NAME, timeoutMs = 8000) {
+    if (dbName === DB_NAME) closeAllDBs();
+    else closeDB(dbName);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.deleteDatabase(dbName);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error('資料庫被其他分頁鎖定，請關閉其他分頁後再試'));
+      let settled = false;
+      let timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const msg = '清空／刪除資料庫逾時（超過 8 秒未完成，可能被其他分頁鎖定），請關閉其他分頁或 APP 後再試';
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.timeout');
+        reject(new Error(msg));
+      }, timeoutMs);
+      const finishOk = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const finishErr = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      };
+      let req;
+      try {
+        req = indexedDB.deleteDatabase(dbName);
+      } catch (e) {
+        const msg = '無法執行刪除資料庫：' + (e && e.message ? e.message : String(e));
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.catch');
+        finishErr(new Error(msg));
+        return;
+      }
+      req.onsuccess = () => finishOk();
+      req.onerror = () => {
+        const msg = '刪除資料庫失敗：' + (req.error && req.error.message ? req.error.message : '未知錯誤');
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.onerror');
+        finishErr(new Error(msg));
+      };
+      req.onblocked = () => {
+        const msg = '資料庫目前被其他分頁或連線鎖定，無法完成刪除。請關閉其他分頁或重新整理後再試。';
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.onblocked');
+        finishErr(new Error(msg));
+      };
     });
   }
   function txDone(tx) {
@@ -1193,39 +1466,90 @@
     return { zipBlob, manifest };
   }
 
+  function withTimeout(promise, ms, label) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(`${label} 逾時（超過 ${Math.round(ms / 1000)} 秒未完成）`));
+      }, ms);
+      promise.then(
+        (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } },
+        (e) => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } }
+      );
+    });
+  }
+
   async function importBackupZip(arrayBuffer, dbName = DB_NAME) {
-    const dec = new TextDecoder('utf-8');
-    const files = zipParse(arrayBuffer);
-    if (!files.has('manifest.json') || !files.has('data.json')) {
-      throw new Error('備份檔缺少 manifest.json 或 data.json');
-    }
-    const manifest = JSON.parse(dec.decode(files.get('manifest.json')));
-    if (manifest.app !== 'smart_shop_lease') throw new Error('這不是本 APP 的備份檔');
-    const tables = JSON.parse(dec.decode(files.get('data.json')));
+    const run = async () => {
+      const dec = new TextDecoder('utf-8');
+      const files = zipParse(arrayBuffer);
+      if (!files.has('manifest.json') || !files.has('data.json')) {
+        throw new Error('備份檔缺少 manifest.json 或 data.json');
+      }
+      const manifest = JSON.parse(dec.decode(files.get('manifest.json')));
+      if (manifest.app !== 'smart_shop_lease') throw new Error('這不是本 APP 的備份檔');
+      const tables = JSON.parse(dec.decode(files.get('data.json')));
 
-    const blobsToRestore = [];
-    for (const f of (manifest.files || [])) {
-      const raw = files.get(f.path);
-      if (!raw) throw new Error(`備份檔缺少附件：${f.path}`);
-      const h = await sha256Hex(raw);
-      if (f.sha256 && h !== f.sha256) throw new Error(`附件 SHA-256 不符：${f.id}`);
-      blobsToRestore.push({ id: f.id, mime_type: f.mime_type || 'application/octet-stream', data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) });
-    }
+      const blobsToRestore = [];
+      for (const f of (manifest.files || [])) {
+        const raw = files.get(f.path);
+        if (!raw) throw new Error(`備份檔缺少附件：${f.path}`);
+        const h = await sha256Hex(raw);
+        if (f.sha256 && h !== f.sha256) throw new Error(`附件 SHA-256 不符：${f.id}`);
+        blobsToRestore.push({ id: f.id, mime_type: f.mime_type || 'application/octet-stream', data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) });
+      }
 
-    const db = await openDB(dbName);
-    const tx = db.transaction(STORES, 'readwrite');
-    for (const s of STORES) tx.objectStore(s).clear();
-    for (const s of STORES) {
-      if (s === 'document_blobs') continue;
-      const os = tx.objectStore(s);
-      for (const r of (tables[s] || [])) os.put(r);
-    }
-    const blobStore = tx.objectStore('document_blobs');
-    for (const b of blobsToRestore) blobStore.put(b);
-    await txDone(tx);
+      // 還原前先關閉既有連線並重建資料庫，避免舊連線卡住或鎖定
+      if (dbName === DB_NAME) closeAllDBs();
+      else closeDB(dbName);
+      await resetDB(dbName);
 
-    await setMeta('last_restore_at', nowIso(), dbName);
-    return { manifest, restoredFiles: blobsToRestore.length };
+      const db = await openDB(dbName);
+      const tx = db.transaction(STORES, 'readwrite');
+      for (const s of STORES) tx.objectStore(s).clear();
+      for (const s of STORES) {
+        if (s === 'document_blobs') continue;
+        const os = tx.objectStore(s);
+        for (const r of (tables[s] || [])) os.put(r);
+      }
+      const blobStore = tx.objectStore('document_blobs');
+      for (const b of blobsToRestore) blobStore.put(b);
+      await txDone(tx);
+
+      await setMeta('last_restore_at', nowIso(), dbName);
+
+      // 還原後重新開啟讀取實際筆數，並與 manifest.counts 比對
+      const checkKeys = [
+        ['properties', '店面'],
+        ['tenants', '租客'],
+        ['leases', '租約'],
+        ['rent_invoices', '帳單'],
+        ['rent_payments', '收款'],
+        ['payment_refunds', '退款']
+      ];
+      const actualCounts = {};
+      const mismatches = [];
+      const mCounts = manifest.counts || {};
+      for (const [store, label] of checkKeys) {
+        const rows = await getAll(store, dbName);
+        actualCounts[store] = rows.length;
+        const expected = mCounts[store];
+        if (typeof expected === 'number' && rows.length !== expected) {
+          mismatches.push(`${label}（預期 ${expected}，實際 ${rows.length}）`);
+        }
+      }
+      const actualBlobs = await getAll('document_blobs', dbName);
+      actualCounts.document_blobs = actualBlobs.length;
+      const expectedFiles = typeof manifest.files_count === 'number' ? manifest.files_count : (manifest.files || []).length;
+      if (actualBlobs.length !== expectedFiles) {
+        mismatches.push(`附件（預期 ${expectedFiles}，實際 ${actualBlobs.length}）`);
+      }
+
+      return { manifest, restoredFiles: actualBlobs.length, actualCounts, mismatches };
+    };
+    return withTimeout(run(), 20000, '還原資料庫');
   }
 
   async function isBackupOverdue(days = 7) {
@@ -1253,9 +1577,10 @@
   window.refreshStats = refreshStats; async function refreshStats() {
     const today = todayTaipei();
     const curMonth = today.slice(0, 7);
-    const [props, tenants, leases, payments, balances, tasks] = await Promise.all([
+    const [props, tenants, leases, payments, balances, tasks, creditSummary] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
-      getAll('rent_payments'), getInvoiceBalances(null, today), getAll('tasks')
+      getAll('rent_payments'), getInvoiceBalances(null, today), getAll('tasks'),
+      getCreditBalanceSummary(null)
     ]);
 
     const propCnt = props.filter((x) => !x.voided_at).length;
@@ -1279,6 +1604,8 @@
     document.getElementById('kpiMonthBal').textContent = fmtMoney(monthBal);
     document.getElementById('kpiOverdueCnt').textContent = `${overdueCnt} 筆`;
     document.getElementById('kpiExpiringCnt').textContent = `${expiringCnt} 件`;
+    const kpiCreditEl = document.getElementById('kpiCreditBalance');
+    if (kpiCreditEl) kpiCreditEl.textContent = fmtMoney(creditSummary.totalRemaining);
 
     const openTasks = tasks.filter((t) => !t.voided_at && t.status !== 'done').slice(0, 5);
     document.getElementById('dashTasksList').innerHTML = openTasks.length
@@ -1345,15 +1672,89 @@
       return { ...inv, amount_due, paid, balance, display_status };
     });
   }
+  /* =========================================================
+   * 預收款餘額共用計算函式與獨立退款（v6.0.6）
+   * 預收餘額 = 有效收款（現金＋代扣稅＋補充保費）− 已沖帳金額 − 已退款金額
+   * ========================================================= */
+  function computePaymentCredit(payment, allocations, refunds) {
+    if (!payment || payment.kind !== 'receipt' || payment.status !== 'confirmed' || payment.voided_at) {
+      return { total: 0, allocated: 0, refunded: 0, remaining: 0 };
+    }
+    const total = round2(Number(payment.cash_amount || 0) + Number(payment.withholding_tax || 0) + Number(payment.nhi_premium || 0));
+    const allocated = round2(
+      allocations
+        .filter((pa) => pa.payment_id === payment.id && !pa.voided_at)
+        .reduce((s, pa) => s + Number(pa.amount || 0), 0)
+    );
+    const refunded = round2(
+      refunds
+        .filter((rf) => rf.payment_id === payment.id && !rf.voided_at && rf.status !== 'void')
+        .reduce((s, rf) => s + Number(rf.amount || 0), 0)
+    );
+    const remaining = round2(Math.max(0, total - allocated - refunded));
+    return { total, allocated, refunded, remaining };
+  }
+
+  async function getCreditBalanceSummary(leaseId = null, dbName = DB_NAME) {
+    const [payments, allocations, refunds] = await Promise.all([
+      getAll('rent_payments', dbName),
+      getAll('payment_allocations', dbName),
+      getAll('payment_refunds', dbName)
+    ]);
+    const filtered = payments.filter((p) =>
+      (!leaseId || p.lease_id === leaseId) &&
+      p.kind === 'receipt' &&
+      p.status === 'confirmed' &&
+      !p.voided_at
+    );
+    const byPayment = new Map();
+    let totalRemaining = 0;
+    let totalRefunded = 0;
+    for (const p of filtered) {
+      const c = computePaymentCredit(p, allocations, refunds);
+      byPayment.set(p.id, c);
+      totalRemaining = round2(totalRemaining + c.remaining);
+      totalRefunded = round2(totalRefunded + c.refunded);
+    }
+    return { totalRemaining, totalRefunded, byPayment };
+  }
+
+  async function refundPayment({ payment_id, refund_date, amount, method = 'transfer', proof_note = '', memo = '' }, dbName = DB_NAME) {
+    const amt = round2(Number(amount));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      throw new Error('退款金額必須大於 0');
+    }
+    const payment = await getById('rent_payments', payment_id, dbName);
+    if (!payment || payment.voided_at || payment.status !== 'confirmed' || payment.kind !== 'receipt') {
+      throw new Error('找不到有效的收款紀錄，無法退款');
+    }
+    const [allocs, refunds] = await Promise.all([
+      getAll('payment_allocations', dbName),
+      getAll('payment_refunds', dbName)
+    ]);
+    const credit = computePaymentCredit(payment, allocs, refunds);
+    if (amt > credit.remaining) {
+      throw new Error(`退款金額（${fmtMoney(amt)}）超過該筆預收餘額（${fmtMoney(credit.remaining)}）`);
+    }
+    return putWithAudit('payment_refunds', {
+      payment_id: payment.id,
+      lease_id: payment.lease_id,
+      refund_date: refund_date || todayTaipei(),
+      amount: amt,
+      method,
+      proof_note: (proof_note || '').trim(),
+      memo: (memo || '').trim(),
+      status: 'confirmed'
+    }, 'INSERT', null, dbName);
+  }
+
   async function applyCredit(leaseId, dbName = DB_NAME) {
-    const [payments, allocations, balances] = await Promise.all([getAll('rent_payments', dbName), getAll('payment_allocations', dbName), getInvoiceBalances(leaseId, todayTaipei(), dbName)]);
+    const [payments, allocations, refunds, balances] = await Promise.all([getAll('rent_payments', dbName), getAll('payment_allocations', dbName), getAll('payment_refunds', dbName), getInvoiceBalances(leaseId, todayTaipei(), dbName)]);
     const openInvoices = balances.filter((b) => b.status === 'open' && !b.voided_at && b.balance > 0).sort((a, b) => a.due_date.localeCompare(b.due_date));
     const validReceipts = payments.filter((p) => p.lease_id === leaseId && p.kind === 'receipt' && p.status === 'confirmed' && !p.voided_at).sort((a, b) => a.paid_on.localeCompare(b.paid_on));
     let total = 0;
     for (const p of validReceipts) {
-      const pTotal = round2(Number(p.cash_amount) + Number(p.withholding_tax) + Number(p.nhi_premium));
-      const pUsed = allocations.filter((pa) => pa.payment_id === p.id && !pa.voided_at).reduce((s, pa) => s + Number(pa.amount), 0);
-      let left = round2(pTotal - pUsed);
+      let left = computePaymentCredit(p, allocations, refunds).remaining;
       for (const inv of openInvoices) {
         if (left <= 0 || inv.balance <= 0) continue;
         const use = round2(Math.min(left, inv.balance));
@@ -1433,6 +1834,63 @@
 
     try {
       const DB = TEST_DB_NAME;
+      await check('R04', 'v1→v2 升級保留既有店面、租約、帳單與附件', async () => {
+        const V1_DB = 'smart_shop_lease_v1_upgrade_test_db';
+        const deleteV1 = (name) => new Promise((res, rej) => {
+          closeDB(name);
+          const r = indexedDB.deleteDatabase(name);
+          r.onsuccess = () => res();
+          r.onerror = () => rej(r.error);
+          r.onblocked = () => res();
+        });
+        await deleteV1(V1_DB);
+
+        const v1Db = await new Promise((resolve, reject) => {
+          const r = indexedDB.open(V1_DB, 1);
+          r.onupgradeneeded = (ev) => {
+            const d = ev.target.result;
+            const v1Stores = ['properties','tenants','leases','lease_rent_terms','deposits','deposit_transactions','rent_invoices','rent_adjustments','rent_payments','payment_allocations','cases','events','maintenance_requests','inspections','expenses','tasks','documents','document_blobs','notifications','audit_logs','meta'];
+            for (const s of v1Stores) {
+              if (!d.objectStoreNames.contains(s)) {
+                d.createObjectStore(s, { keyPath: s === 'meta' ? 'key' : 'id' });
+              }
+            }
+          };
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+
+        const propId = 'v1-prop-1';
+        const leaseId = 'v1-lease-1';
+        const invId = 'v1-inv-1';
+        const docId = 'v1-doc-1';
+        const sampleBytes = await makeSamplePngBytes();
+        const tx = v1Db.transaction(['properties', 'leases', 'rent_invoices', 'documents', 'document_blobs'], 'readwrite');
+        tx.objectStore('properties').put({ id: propId, code: 'V1A', name: 'v1店面', status: 'rented' });
+        tx.objectStore('leases').put({ id: leaseId, property_id: propId, tenant_id: 't1', start_date: '2026-01-01', end_date: '2026-12-31', billing_day: 5, status: 'active' });
+        tx.objectStore('rent_invoices').put({ id: invId, lease_id: leaseId, period_month: '2026-01-01', due_date: '2026-01-05', amount: 30000, status: 'open' });
+        tx.objectStore('documents').put({ id: docId, entity_type: 'property', entity_id: propId, file_name: 'v1.png', mime_type: 'image/png', size_bytes: sampleBytes.byteLength });
+        tx.objectStore('document_blobs').put({ id: docId, mime_type: 'image/png', data: sampleBytes.buffer.slice(0) });
+        await txDone(tx);
+        v1Db.close();
+
+        const v2Db = await openDB(V1_DB);
+        const hasRefunds = v2Db.objectStoreNames.contains('payment_refunds');
+        const hasLogs = v2Db.objectStoreNames.contains('collection_logs');
+        const [pRow, lRow, iRow, dRow, bRow] = await Promise.all([
+          getById('properties', propId, V1_DB),
+          getById('leases', leaseId, V1_DB),
+          getById('rent_invoices', invId, V1_DB),
+          getById('documents', docId, V1_DB),
+          getById('document_blobs', docId, V1_DB)
+        ]);
+        await deleteV1(V1_DB);
+        if (!hasRefunds || !hasLogs || !pRow || !lRow || !iRow || !dRow || !bRow) {
+          throw new Error('v1→v2 升級後資料或新表不完整');
+        }
+        return '店面、租約、帳單、附件皆保留，並新增 payment_refunds / collection_logs';
+      });
+
       await resetDB(DB);
       await openDB(DB);
 
@@ -1597,6 +2055,58 @@
         return '起帳日前 0 帳單、事件修改保留 v2 稽核紀錄';
       });
 
+      await check('RF01', '預收款退款（35,000 退 10,000 = 25,000；再退 30,000 拒絕；ZIP 還原一致）', async () => {
+        await resetDB(DB);
+        await openDB(DB);
+        const rp = await createProperty({ code: 'RF1', name: '退款測試店面', address: '中壢測試' }, DB);
+        const rt = await createTenant({ name: '退款測試租客' }, DB);
+        const rl = (await createLease({
+          property_id: rp.id, tenant_id: rt.id,
+          start_date: '2026-06-01', end_date: '2027-05-31',
+          billing_from: '2026-06-01', billing_day: 5,
+          monthly_rent: 35000, deposit_agreed: 0
+        }, DB)).lease;
+        // 尚無帳單時收款 35,000，全部成為預收款
+        const pay = await recordPayment({
+          lease_id: rl.id, paid_on: '2026-05-20',
+          cash_amount: 35000, withholding_tax: 0, nhi_premium: 0,
+          client_request_id: 'req-rf-35000'
+        }, DB);
+        const c0 = await getCreditBalanceSummary(rl.id, DB);
+        if (c0.totalRemaining !== 35000) throw new Error(`初始預收應為 35000，實際 ${c0.totalRemaining}`);
+
+        // 退款 10,000 => 餘額必須為 25,000
+        await refundPayment({
+          payment_id: pay.id, refund_date: '2026-05-21',
+          amount: 10000, method: 'transfer', proof_note: '末五碼99999'
+        }, DB);
+        const c1 = await getCreditBalanceSummary(rl.id, DB);
+        if (c1.totalRemaining !== 25000 || c1.totalRefunded !== 10000) {
+          throw new Error(`退款 10,000 後預收應為 25000 / 已退 10000，實際 ${c1.totalRemaining} / ${c1.totalRefunded}`);
+        }
+
+        // 再退 30,000 必須被拒絕
+        let overRejected = false;
+        try {
+          await refundPayment({ payment_id: pay.id, refund_date: '2026-05-22', amount: 30000, method: 'cash' }, DB);
+        } catch (e) { overRejected = true; }
+        if (!overRejected) throw new Error('超過預收餘額的 30,000 退款未被拒絕');
+
+        // 匯出 ZIP、清空測試庫、還原後檢查退款與預收餘額一致
+        const { zipBlob } = await exportBackupZip(DB, false);
+        const rfZipBuf = await zipBlob.arrayBuffer();
+        await resetDB(DB);
+        await openDB(DB);
+        await importBackupZip(rfZipBuf, DB);
+
+        const cAfter = await getCreditBalanceSummary(rl.id, DB);
+        const rfRows = await getAll('payment_refunds', DB);
+        if (rfRows.length !== 1 || cAfter.totalRemaining !== 25000 || cAfter.totalRefunded !== 10000) {
+          throw new Error(`ZIP 還原後不一致：rows=${rfRows.length}, rem=${cAfter.totalRemaining}, ref=${cAfter.totalRefunded}`);
+        }
+        return '35,000 → 退 10,000 餘 25,000；再退 30,000 已拒絕；ZIP 還原後一致';
+      });
+
       await resetDB(DB);
       await refreshStats();
 
@@ -1757,9 +2267,9 @@
     const genInput = document.getElementById('genUntilDate');
     if (genInput && !genInput.value) genInput.value = todayTaipei();
 
-    const [props, tenants, leases, balances, payments, allocs] = await Promise.all([
+    const [props, tenants, leases, balances, payments, allocs, refunds] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
-      getInvoiceBalances(null, todayTaipei()), getAll('rent_payments'), getAll('payment_allocations')
+      getInvoiceBalances(null, todayTaipei()), getAll('rent_payments'), getAll('payment_allocations'), getAll('payment_refunds')
     ]);
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
@@ -1797,8 +2307,10 @@
       const l = leaseMap.get(pay.lease_id);
       const p = l ? propMap.get(l.property_id) : null;
       const total = round2(Number(pay.cash_amount) + Number(pay.withholding_tax) + Number(pay.nhi_premium));
-      const used = allocs.filter((pa) => pa.payment_id === pay.id && !pa.voided_at).reduce((s, pa) => s + Number(pa.amount), 0);
-      const unalloc = round2(total - used);
+      const credit = computePaymentCredit(pay, allocs, refunds);
+      const unalloc = credit.remaining;
+      const refundedAmt = credit.refunded;
+      const payRefunds = refunds.filter((rf) => rf.payment_id === pay.id && !rf.voided_at && rf.status !== 'void');
       const isVoid = pay.status === 'void' || !!pay.voided_at;
       return `
         <div class="item-card">
@@ -1806,12 +2318,15 @@
             <div>
               <div class="item-title">${esc(p ? p.code : '租約')}｜${fmtMoney(total)}</div>
               <div class="detail">收款日 ${toROC(pay.paid_on)}｜現金 ${fmtMoney(pay.cash_amount)} / 扣稅 ${fmtMoney(pay.withholding_tax)} / 健保 ${fmtMoney(pay.nhi_premium)}</div>
-              ${!isVoid && unalloc > 0 ? `<div class="detail" style="color:var(--ok);">未分配預收餘額：${fmtMoney(unalloc)}</div>` : ''}
+              ${!isVoid ? `<div class="detail">已沖帳 ${fmtMoney(credit.allocated)}｜已退款 ${fmtMoney(refundedAmt)}</div>` : ''}
+              ${!isVoid && unalloc > 0 ? `<div class="detail" style="color:var(--ok); font-weight:700;">未分配預收餘額：${fmtMoney(unalloc)}</div>` : ''}
+              ${payRefunds.length ? payRefunds.map((rf) => `<div class="detail" style="color:var(--warn);">退款 ${toROC(rf.refund_date)}｜${fmtMoney(rf.amount)}（${esc(rf.method || 'transfer')}${rf.proof_note ? '｜證明：' + esc(rf.proof_note) : ''}）</div>`).join('') : ''}
               ${isVoid ? `<div class="detail" style="color:var(--bad);">已沖銷原因：${esc(pay.reversal_reason || '未填')}</div>` : ''}
             </div>
             <span class="pill-status ${isVoid ? 'st-void' : 'st-paid'}">${isVoid ? '已沖銷' : '有效'}</span>
           </div>
           <div class="item-actions">
+            ${!isVoid && unalloc > 0 ? `<button class="btn secondary sm" onclick="window._openRefundModal('${pay.id}')">退還預收款</button>` : ''}
             ${!isVoid ? `<button class="btn danger sm" onclick="window._voidPayment('${pay.id}')">沖銷此筆收款</button>` : ''}
           </div>
         </div>
@@ -2158,8 +2673,62 @@
     };
   };
 
-  // 收款沖銷（保留稽核軌跡，不直接刪除）
+  // 預收款退款彈窗（獨立寫入 payment_refunds，不改動原收款與帳單已抵金額）
+  window._openRefundModal = async (payId) => {
+    const [pay, allocs, refunds] = await Promise.all([
+      getById('rent_payments', payId),
+      getAll('payment_allocations'),
+      getAll('payment_refunds')
+    ]);
+    if (!pay || pay.voided_at || pay.status !== 'confirmed') return alert('此筆收款無效或已沖銷，無法退款。');
+    const credit = computePaymentCredit(pay, allocs, refunds);
+    if (credit.remaining <= 0) return alert('此筆收款目前沒有可退的預收餘額。');
+    openModal('退還預收款（獨立紀錄）', `
+      <div class="card" style="padding:10px 12px; margin-bottom:12px; background:var(--ok-bg); color:var(--ok); font-size:15px;">
+        有效收款 ${fmtMoney(credit.total)} − 已沖帳 ${fmtMoney(credit.allocated)} − 已退款 ${fmtMoney(credit.refunded)}<br/>
+        <strong>可退預收餘額：${fmtMoney(credit.remaining)}</strong>
+      </div>
+      <div class="field"><label>退款日期</label><input id="fRfDate" type="date" value="${todayTaipei()}" /></div>
+      <div class="field"><label>退款金額（必須 &gt; 0 且 ≤ ${fmtMoney(credit.remaining)}）</label><input id="fRfAmt" type="number" step="1" min="1" max="${credit.remaining}" value="${credit.remaining}" /></div>
+      <div class="field"><label>退款方式</label>
+        <select id="fRfMethod">
+          <option value="transfer">匯款</option>
+          <option value="cash">現金</option>
+          <option value="other">其他</option>
+        </select>
+      </div>
+      <div class="field"><label>退款證明／匯款後五碼（選填）</label><input id="fRfProof" placeholder="例：帳號末五碼 12345 或簽收單號" /></div>
+      <div class="field"><label>備註（選填）</label><input id="fRfMemo" /></div>
+      <button id="btnSaveRefund" class="btn">確認退款</button>
+    `);
+    document.getElementById('btnSaveRefund').onclick = async () => {
+      try {
+        await refundPayment({
+          payment_id: payId,
+          refund_date: document.getElementById('fRfDate').value || todayTaipei(),
+          amount: Number(document.getElementById('fRfAmt').value),
+          method: document.getElementById('fRfMethod').value,
+          proof_note: document.getElementById('fRfProof').value,
+          memo: document.getElementById('fRfMemo').value
+        });
+        closeModal();
+        await renderBillingSection();
+        await refreshStats();
+      } catch (e) {
+        alert('退款失敗：' + e.message);
+      }
+    };
+  };
+
+  // 收款沖銷（保留稽核軌跡，不直接刪除；若有預收退款則阻擋）
   window._voidPayment = async (payId) => {
+    const refunds = await getAll('payment_refunds');
+    const activeRefunds = refunds.filter((rf) => rf.payment_id === payId && !rf.voided_at && rf.status !== 'void');
+    if (activeRefunds.length > 0) {
+      const sumRf = round2(activeRefunds.reduce((s, rf) => s + Number(rf.amount || 0), 0));
+      alert(`無法沖銷：此筆收款的預收款已有退款紀錄（共 ${activeRefunds.length} 筆，合計 ${fmtMoney(sumRf)}）。為確保帳務一致，已阻擋沖銷。`);
+      return;
+    }
     const reason = prompt('請輸入沖銷原因（沖銷會保留原紀錄並還原帳單餘額）：');
     if (reason === null) return;
     if (!reason.trim()) return alert('沖銷原因必填');
@@ -2558,17 +3127,41 @@
 
   document.getElementById('btnRefreshCounts').addEventListener('click', () => refreshStats());
   document.getElementById('btnRun').addEventListener('click', () => runSelfTests());
+  async function reloadAllViews() {
+    await refreshBackupBanner();
+    await refreshStats();
+    await renderPropertiesSection();
+    await renderBillingSection();
+    await renderCalendarSection();
+  }
+
   document.getElementById('btnReset').addEventListener('click', async () => {
     const ans = prompt('此操作將清空所有正式資料且無法復原。\n請輸入「確認清空」四個字以繼續：');
     if (ans !== '確認清空') {
       if (ans !== null) alert('輸入不正確，已取消清空操作。');
       return;
     }
-    await resetDB(); await openDB(); await refreshBackupBanner(); await refreshStats();
-    document.getElementById('summaryCard').style.display = 'block';
-    document.getElementById('resultsCard').style.display = 'none';
-    document.getElementById('summaryText').textContent = '已清空並重新建立空資料庫。';
-    document.getElementById('metaInfo').innerHTML = '';
+    const btn = document.getElementById('btnReset');
+    btn.disabled = true;
+    try {
+      document.getElementById('summaryCard').style.display = 'block';
+      document.getElementById('resultsCard').style.display = 'none';
+      document.getElementById('summaryText').textContent = '⏳ 正在關閉連線並清空資料庫…';
+      await withTimeout((async () => {
+        closeAllDBs();
+        await resetDB(DB_NAME);
+        await openDB(DB_NAME);
+        await reloadAllViews();
+      })(), 15000, '清空資料庫');
+      document.getElementById('summaryText').textContent = '✅ 已清空並重新建立空資料庫。';
+      document.getElementById('metaInfo').innerHTML = '';
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      document.getElementById('summaryText').textContent = `❌ 清空失敗：${msg}`;
+      showGlobalError(`清空失敗：${msg}`, 'btnReset');
+    } finally {
+      btn.disabled = false;
+    }
   });
   document.getElementById('btnAddSamplePhoto').addEventListener('click', async () => {
     const doc = await saveDocumentWithBlob({ entity_type: 'property', entity_id: 'manual-test', category: 'photo', file_name: `sample_${Date.now()}.png`, mime_type: 'image/png', bytes: await makeSamplePngBytes() });
@@ -2595,22 +3188,97 @@
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
     if (!confirm('匯入將會覆蓋目前手機內的資料並還原成備份檔的內容，確定要繼續嗎？')) return;
+    const statusEl = document.getElementById('manualStatus');
+    const btnImport = document.getElementById('btnImportZip');
+    btnImport.disabled = true;
+    statusEl.style.color = '';
+    statusEl.textContent = '⏳ 正在關閉連線、還原資料並重新載入畫面…';
     try {
-      const { restoredFiles, manifest } = await importBackupZip(await file.arrayBuffer());
-      await refreshBackupBanner(); await refreshStats();
-      document.getElementById('manualStatus').textContent =
-        `✅ 還原完成！版本：${manifest.app_version || '未知'}｜匯出時間：${toROC(manifest.exported_at)}｜已還原 ${restoredFiles} 個附件。`;
+      const buf = await file.arrayBuffer();
+      const { restoredFiles, manifest, actualCounts, mismatches } = await importBackupZip(buf, DB_NAME);
+      await openDB(DB_NAME);
+      await reloadAllViews();
+      const c = actualCounts || {};
+      const summaryLine = `已還原：店面 ${c.properties ?? 0}、租客 ${c.tenants ?? 0}、租約 ${c.leases ?? 0}、帳單 ${c.rent_invoices ?? 0}、收款 ${c.rent_payments ?? 0}、退款 ${c.payment_refunds ?? 0}、附件 ${restoredFiles}`;
+      if (mismatches && mismatches.length > 0) {
+        statusEl.style.color = 'var(--bad)';
+        statusEl.style.fontWeight = '700';
+        statusEl.textContent = `⚠️ 還原完成但筆數不一致！${summaryLine}｜差異：${mismatches.join('、')}`;
+        showGlobalError(`還原筆數與 manifest 不一致：${mismatches.join('、')}`, 'importBackupZip.verify');
+      } else {
+        statusEl.style.color = 'var(--ok)';
+        statusEl.style.fontWeight = '700';
+        statusEl.textContent = `✅ 還原完成！${summaryLine}（版本：${manifest.app_version || '未知'}｜匯出時間：${toROC(manifest.exported_at)}）`;
+      }
     } catch (err) {
-      document.getElementById('manualStatus').textContent = `匯入失敗：${err.message}`;
+      const msg = err && err.message ? err.message : String(err);
+      statusEl.style.color = 'var(--bad)';
+      statusEl.style.fontWeight = '700';
+      statusEl.textContent = `❌ 匯入失敗：${msg}`;
+      showGlobalError(`匯入失敗：${msg}`, 'fileImportZip');
+    } finally {
+      btnImport.disabled = false;
     }
   });
 
-  registerInlineManifestAndSW();
   (async () => {
-    try { await generateInvoices(todayTaipei()); } catch (_) {}
-    await refreshBackupBanner();
-    await refreshStats();
-    refreshPwaStatus();
+    // 診斷橫幅按鈕綁定
+    const btnCloseErr = document.getElementById('btnCloseDiagErr');
+    const btnCopyErr = document.getElementById('btnCopyDiagErr');
+    if (btnCloseErr) btnCloseErr.addEventListener('click', () => {
+      const b = document.getElementById('diagErrorBanner');
+      if (b) b.style.display = 'none';
+    });
+    if (btnCopyErr) btnCopyErr.addEventListener('click', async () => {
+      const t = document.getElementById('diagErrorText')?.textContent || '';
+      try { await navigator.clipboard.writeText(t); } catch (_) {}
+    });
+
+    // 步驟 1 & 2：資料庫開啟與升級
+    setDiagStep('open', 'pending', '開啟中（上限5秒）');
+    try {
+      await openDB(DB_NAME);
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      const st = (e && e.isTimeout) ? 'timeout' : 'fail';
+      if (_diagState.open.state === 'pending') setDiagStep('open', st, msg);
+      if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', st, msg);
+      setDiagStep('bind', 'fail', '未執行');
+      setDiagStep('render', 'fail', '未執行');
+      showGlobalError(msg, 'openDB');
+      return;
+    }
+
+    // 步驟 3：事件綁定（v6.0.1 監聽器已在上方掛載，此處驗證關鍵節點存在）
+    setDiagStep('bind', 'pending', '檢查中');
+    try {
+      const requiredIds = ['btnRun', 'btnExportZip', 'btnImportZip', 'fabQuick', 'btnCloseModal'];
+      const missing = requiredIds.filter((id) => !document.getElementById(id));
+      if (missing.length) throw new Error('缺少按鈕元素：' + missing.join(', '));
+      setDiagStep('bind', 'ok', '完成');
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      setDiagStep('bind', 'fail', msg);
+      showGlobalError(msg, 'eventBind');
+      return;
+    }
+
+    // 步驟 4：畫面繪製
+    setDiagStep('render', 'pending', '繪製中');
+    try {
+      registerInlineManifestAndSW();
+      try { await generateInvoices(todayTaipei()); } catch (invErr) {
+        showGlobalError(invErr && invErr.message ? invErr.message : String(invErr), 'generateInvoices');
+      }
+      await refreshBackupBanner();
+      await refreshStats();
+      refreshPwaStatus();
+      setDiagStep('render', 'ok', '完成');
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      setDiagStep('render', 'fail', msg);
+      showGlobalError(msg, 'render');
+    }
   })();
 })();
 </script>
