@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.1.1）</title>
+  <title>智慧店面租賃管理（v6.0.10 租期押金更正版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -91,36 +91,58 @@
       margin-bottom: 12px;
     }
 
-    .err-banner {
-      position: sticky;
-      top: 0;
-      z-index: 200;
-      border-radius: 12px;
-      padding: 12px 14px;
-      margin-bottom: 12px;
-      border: 1px solid var(--bad);
-      background: var(--bad-bg);
-      color: var(--bad);
-      font-size: 15px;
+    .diag-err-banner {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 9999;
+      background: #b42318;
+      color: #ffffff;
+      padding: 10px 12px;
+      font-size: 14px;
       font-weight: 700;
       display: none;
-      justify-content: space-between;
       align-items: flex-start;
-      gap: 10px;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.35);
       word-break: break-word;
     }
-    .err-banner button {
-      flex-shrink: 0;
-      min-height: 36px;
-      padding: 4px 10px;
+    .diag-err-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .diag-err-banner button {
+      background: rgba(255,255,255,0.18);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.7);
       border-radius: 8px;
-      border: 1px solid var(--bad);
-      background: var(--card);
-      color: var(--bad);
-      font-size: 14px;
+      padding: 4px 8px;
+      font-size: 13px;
       font-weight: 700;
       cursor: pointer;
     }
+    .diag-boot-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 14px;
+    }
+    .diag-steps {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .diag-step {
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-weight: 600;
+    }
+    .diag-step.ok { border-color: var(--ok); color: var(--ok); background: var(--ok-bg); }
+    .diag-step.fail { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+    .diag-step.timeout { border-color: var(--warn); color: var(--warn); background: var(--warn-bg); }
+    .diag-step.pending { color: var(--muted); }
 
     .banner {
       border-radius: 12px;
@@ -198,6 +220,7 @@
     .kv span:nth-child(odd) { color: var(--muted); }
     .kv span:nth-child(even) { font-weight: 700; text-align: right; }
 
+    /* KPI Dashboard */
     .kpi-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -219,6 +242,20 @@
     .kpi-value.ok { color: var(--ok); }
     .kpi-value.warn { color: var(--warn); }
     .kpi-value.bad { color: var(--bad); }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .stat-box {
+      background: var(--bg);
+      border-radius: 12px;
+      padding: 12px 10px;
+      text-align: center;
+    }
+    .stat-num { font-size: 22px; font-weight: 800; color: var(--primary); }
+    .stat-lbl { font-size: 16px; color: var(--muted); margin-top: 2px; }
 
     .view { display: none; }
     .view.active { display: block; }
@@ -249,6 +286,7 @@
     }
     .nav-btn.active { color: var(--primary); font-weight: 700; }
 
+    /* FAB & Speed Dial */
     .fab {
       position: fixed;
       right: 16px;
@@ -303,6 +341,7 @@
       cursor: pointer;
     }
 
+    /* Menu list for More */
     .menu-list {
       background: var(--card);
       border: 1px solid var(--border);
@@ -548,15 +587,28 @@
   </style>
 </head>
 <body>
+  <div id="diagErrorBanner" class="diag-err-banner" role="alert">
+    <div id="diagErrorText"></div>
+    <div class="diag-err-actions">
+      <button type="button" id="btnCopyDiagErr">複製</button>
+      <button type="button" id="btnCloseDiagErr">關閉</button>
+    </div>
+  </div>
+  <div id="diagBootBar" class="diag-boot-bar">
+    <div id="diagBootSummary" style="font-weight:700;">啟動診斷：準備中…</div>
+    <div class="diag-steps">
+      <div id="diagStep-open" class="diag-step pending">1. 資料庫開啟：等待中</div>
+      <div id="diagStep-upgrade" class="diag-step pending">2. 資料庫升級：等待中</div>
+      <div id="diagStep-bind" class="diag-step pending">3. 事件綁定：等待中</div>
+      <div id="diagStep-render" class="diag-step pending">4. 畫面繪製：等待中</div>
+    </div>
+    <div id="diagBootReason" class="detail" style="display:none; color:var(--bad); font-weight:700;"></div>
+  </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.1.1</span>
+    <span class="ver-pill">v6.0.10</span>
   </header>
 
-  <div id="globalErrorBanner" class="err-banner" role="alert">
-    <div id="globalErrorText"></div>
-    <button type="button" id="btnDismissError">關閉</button>
-  </div>
   <div id="backupBanner" class="banner">
     <div id="backupBannerText"></div>
   </div>
@@ -567,9 +619,9 @@
       <div class="kpi-card full"><span class="kpi-label">本月應收租金</span><span class="kpi-value" id="kpiMonthDue">NT$ 0</span></div>
       <div class="kpi-card"><span class="kpi-label">本月已收</span><span class="kpi-value ok" id="kpiMonthPaid">NT$ 0</span></div>
       <div class="kpi-card"><span class="kpi-label">本月欠款</span><span class="kpi-value bad" id="kpiMonthBal">NT$ 0</span></div>
-      <div class="kpi-card"><span class="kpi-label">預收款餘額</span><span class="kpi-value ok" id="kpiPrepaidBal">NT$ 0</span></div>
       <div class="kpi-card"><span class="kpi-label">逾期筆數</span><span class="kpi-value bad" id="kpiOverdueCnt">0 筆</span></div>
-      <div class="kpi-card full"><span class="kpi-label">60 天內到期租約</span><span class="kpi-value warn" id="kpiExpiringCnt">0 件</span></div>
+      <div class="kpi-card"><span class="kpi-label">60 天內到期租約</span><span class="kpi-value warn" id="kpiExpiringCnt">0 件</span></div>
+      <div class="kpi-card full"><span class="kpi-label">預收款餘額</span><span class="kpi-value ok" id="kpiCreditBalance">NT$ 0</span></div>
     </div>
 
     <div class="card">
@@ -577,7 +629,7 @@
       <div id="dashTasksList"><div class="detail">目前沒有未完成的待辦事項。</div></div>
     </div>
 
-    <div id="statsGrid" class="stats-inline">店面 0・租客 0・帳單 0・收款 0・退款 0</div>
+    <div id="statsGrid" class="stats-inline">店面 0・租客 0・帳單 0・收款 0</div>
     <div id="countsDetail" style="display:none;"></div>
   </section>
 
@@ -614,15 +666,13 @@
 
   <!-- 租金帳單與收款 -->
   <section id="view-billing" class="view">
-    <div class="tabs" style="grid-template-columns: repeat(3, 1fr);">
+    <div class="tabs" style="grid-template-columns: 1fr 1fr;">
       <button class="tab-btn active" data-btab="invoices">租金帳單</button>
-      <button class="tab-btn" data-btab="payments">收款與沖銷</button>
-      <button class="tab-btn" data-btab="refunds">預收退款</button>
+      <button class="tab-btn" data-btab="payments">收款紀錄與沖銷</button>
     </div>
 
     <div id="btab-invoices">
       <div class="card" style="padding:12px;">
-        <div class="detail" style="margin-bottom:8px;">目前全體預收款總餘額：<strong id="billingPrepaidTotal" style="color:var(--ok);">NT$ 0</strong></div>
         <button id="btnNewPayment" class="btn">＋ 新增收款（自動沖抵）</button>
       </div>
       <details class="adv-box">
@@ -637,26 +687,19 @@
 
     <div id="btab-payments" style="display:none;">
       <div class="card" style="padding:10px 12px;">
-        <div class="detail">收款若有錯誤，請使用「<strong>沖銷</strong>」（保留稽核軌跡，若該筆收款的預收已退款則禁止沖銷）。</div>
+        <div class="detail">收款若有錯誤，請使用「<strong>沖銷</strong>」（保留稽核軌跡，不可直接刪除）。</div>
       </div>
       <div id="paymentsList"></div>
     </div>
-
-    <div id="btab-refunds" style="display:none;">
-      <div class="card" style="padding:10px 12px;">
-        <div class="detail">預收餘額 ＝ 有效收款（現金＋代扣稅＋補充保費）− 已沖帳金額 − 已退款金額。<br/>退款為獨立紀錄，不會修改原收款與帳單已抵金額。</div>
-      </div>
-      <div id="refundsList"></div>
-    </div>
   </section>
 
-  <!-- 行事曆 / 提醒 / 事件 / 催繳 / 案件 / 拍照存證 -->
+  <!-- 行事曆 / 提醒 / 事件 / 案件 / 待辦 / 拍照存證 -->
   <section id="view-calendar" class="view">
     <div class="tabs" style="grid-template-columns: repeat(4, 1fr);">
       <button class="tab-btn active" data-ctab="reminders">提醒</button>
-      <button class="tab-btn" data-ctab="collections">催繳</button>
       <button class="tab-btn" data-ctab="events">事件</button>
-      <button class="tab-btn" data-ctab="photos">存證</button>
+      <button class="tab-btn" data-ctab="cases">案件/待辦</button>
+      <button class="tab-btn" data-ctab="photos">拍照存證</button>
     </div>
 
     <div id="ctab-reminders">
@@ -666,24 +709,21 @@
       <div id="remindersList"></div>
     </div>
 
-    <div id="ctab-collections" style="display:none;">
+    <div id="ctab-events" style="display:none;">
       <div class="card" style="padding:10px 12px;">
-        <button id="btnNewCollection" class="btn">＋ 新增催繳紀錄（可附截圖）</button>
+        <button id="btnNewEvent" class="btn">＋ 新增事件紀錄</button>
       </div>
-      <div id="collectionsList"></div>
+      <div id="eventsList"></div>
     </div>
 
-    <div id="ctab-events" style="display:none;">
+    <div id="ctab-cases" style="display:none;">
       <div class="card" style="padding:10px 12px; display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-        <button id="btnNewEvent" class="btn sm" style="width:100%;">＋ 新增事件</button>
+        <button id="btnNewCase" class="btn sm" style="width:100%;">＋ 新增案件</button>
         <button id="btnNewTask" class="btn secondary sm" style="width:100%; margin-top:0;">＋ 新增待辦</button>
       </div>
-      <div style="font-weight:700; font-size:14px; margin:8px 0 6px; color:var(--muted);">事件紀錄</div>
-      <div id="eventsList"></div>
-      <div style="font-weight:700; font-size:14px; margin:12px 0 6px; color:var(--muted);">待辦事項</div>
+      <div style="font-weight:700; font-size:14px; margin:8px 0 6px; color:var(--muted);">待辦事項</div>
       <div id="tasksList"></div>
       <div style="font-weight:700; font-size:14px; margin:12px 0 6px; color:var(--muted);">案件追蹤</div>
-      <div class="card" style="padding:8px 12px;"><button id="btnNewCase" class="btn secondary sm" style="width:100%; margin-top:0;">＋ 新增案件</button></div>
       <div id="casesList"></div>
     </div>
 
@@ -766,11 +806,10 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.1.1</span>
+          <span>版本</span><span>v6.0.10</span>
           <span>資料庫版本</span><span>v2</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
-        <div class="detail" style="margin-top:10px;">v6.1.0（第一批）：收款方式與匯款證明拍照／上傳、預收款退款（獨立紀錄＋唯一公式計算＋沖銷阻擋）、獨立催繳紀錄（可附 LINE 截圖／通知內容／租客回覆）。</div>
       </div>
     </div>
   </section>
@@ -789,7 +828,6 @@
   <div id="fabBackdrop" class="fab-backdrop"></div>
   <div id="fabMenu" class="fab-menu">
     <button class="fab-item" id="fabPay">💰 收款</button>
-    <button class="fab-item" id="fabCollection">📢 催繳紀錄</button>
     <button class="fab-item" id="fabEvent">📝 事件</button>
     <button class="fab-item" id="fabPhoto">📷 拍照存證</button>
     <button class="fab-item" id="fabTask">☑️ 待辦</button>
@@ -808,56 +846,83 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.1.1';
+  const APP_VERSION = 'v6.0.10';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
-  const DB_VERSION = 2; // 升級 v2：新增 payment_refunds 與 collection_logs
+  const DB_VERSION = 2;
 
-  function showGlobalError(msg, techDetail = '') {
-    const banner = document.getElementById('globalErrorBanner');
-    const bannerText = document.getElementById('globalErrorText');
+  const _diagState = {
+    open: { state: 'pending', label: '1. 資料庫開啟' },
+    upgrade: { state: 'pending', label: '2. 資料庫升級' },
+    bind: { state: 'pending', label: '3. 事件綁定' },
+    render: { state: 'pending', label: '4. 畫面繪製' },
+    stopped: false
+  };
+
+  function setDiagStep(stepKey, status, detail = '') {
+    const st = _diagState[stepKey];
+    if (!st) return;
+    st.state = status;
+    const statusText = status === 'ok' ? '成功' : status === 'fail' ? '失敗' : status === 'timeout' ? '逾時' : '進行中';
+    const el = document.getElementById(`diagStep-${stepKey}`);
+    const sum = document.getElementById('diagBootSummary');
+    const reasonEl = document.getElementById('diagBootReason');
+    if (el) {
+      el.className = `diag-step ${status}`;
+      el.textContent = `${st.label}：${statusText}${detail ? '（' + detail + '）' : ''}`;
+    }
+    if (status === 'fail' || status === 'timeout') {
+      _diagState.stopped = true;
+      if (sum) sum.textContent = `啟動診斷：停在「${st.label}」${statusText}`;
+      if (reasonEl) {
+        reasonEl.style.display = 'block';
+        reasonEl.textContent = `${statusText}原因：${detail || '未知錯誤'}`;
+      }
+    } else if (!_diagState.stopped && sum) {
+      const doneCnt = ['open', 'upgrade', 'bind', 'render'].filter((k) => _diagState[k].state === 'ok').length;
+      sum.textContent = doneCnt === 4 ? '啟動診斷：4 步驟皆完成' : `啟動診斷：已完成 ${doneCnt} / 4 步驟`;
+    }
+  }
+
+  function showGlobalError(msg, loc = '') {
+    const locSuffix = loc ? ` [${loc}]` : '';
+    const bannerText = `❌ 錯誤${locSuffix}：${msg}`;
+    const banner = document.getElementById('diagErrorBanner');
+    const textEl = document.getElementById('diagErrorText');
+    if (banner && textEl) {
+      textEl.textContent = bannerText;
+      banner.style.display = 'flex';
+    }
     const errBox = document.getElementById('testErrorBox');
     const live = document.getElementById('testLiveStatus');
-    const fullMsg = techDetail ? `⚠️ 系統錯誤：${msg}（${techDetail}）` : `⚠️ 系統錯誤：${msg}`;
-    if (banner && bannerText) {
-      banner.style.display = 'flex';
-      bannerText.textContent = fullMsg;
-    }
     if (errBox) {
       errBox.style.display = 'block';
-      errBox.textContent = fullMsg;
+      errBox.textContent = bannerText;
     }
     if (live) live.textContent = '測試或操作發生錯誤';
   }
 
-  function showTabLockNotice(reasonText = '') {
-    showGlobalError('請關閉其他分頁後重新開啟', reasonText || '資料庫升級被其他分頁占用');
-  }
-
-  function safeBind(fn) {
-    try { fn(); } catch (err) { showGlobalError('部分按鈕綁定失敗', err && err.message ? err.message : String(err)); }
-  }
-
   window.addEventListener('error', (ev) => {
-    const detail = ev && ev.filename ? `${ev.filename.split('/').pop()}:${ev.lineno || 0}` : '';
-    showGlobalError(ev.message || '未預期的腳本錯誤', detail);
+    const file = ev && ev.filename ? ev.filename.split('/').pop() : 'index.html';
+    const loc = `${file}:${ev && ev.lineno ? ev.lineno : 0}:${ev && ev.colno ? ev.colno : 0}`;
+    const msg = (ev && ev.message) || (ev && ev.error && ev.error.message) || '未預期的腳本錯誤';
+    showGlobalError(msg, loc);
   });
   window.addEventListener('unhandledrejection', (ev) => {
-    const reason = ev.reason && (ev.reason.message || String(ev.reason)) || 'Promise 未處理拒絕';
-    showGlobalError('非同步操作失敗', reason);
+    const r = ev && ev.reason;
+    const msg = (r && (r.message || String(r))) || 'Promise 未處理拒絕';
+    const stackLine = (r && r.stack && r.stack.split('\n')[1]) ? r.stack.split('\n')[1].trim() : 'unhandledrejection';
+    showGlobalError(msg, stackLine);
   });
 
   const STORES = [
     'properties', 'tenants', 'leases', 'lease_rent_terms',
     'deposits', 'deposit_transactions', 'rent_invoices',
-    'rent_adjustments', 'rent_payments', 'payment_allocations',
-    'payment_refunds', 'collection_logs',
+    'rent_adjustments', 'rent_payments', 'payment_allocations', 'payment_refunds',
     'cases', 'events', 'maintenance_requests', 'inspections',
     'expenses', 'tasks', 'documents', 'document_blobs',
     'notifications', 'audit_logs', 'meta'
   ];
-
-  const PAY_METHOD_LABEL = { transfer: '匯款', cash: '現金', check: '支票', other: '其他' };
 
   const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
   const fmtMoney = (n) => `NT$ ${Math.round(Number(n) || 0).toLocaleString('zh-TW')}`;
@@ -931,37 +996,6 @@
   }
   function dateRangesOverlap(aStart, aEnd, bStart, bEnd) {
     return aStart <= bEnd && bStart <= aEnd;
-  }
-
-  /* =========================================================
-   * 預收餘額唯一計算函式
-   * 預收餘額 = 有效收款（現金＋代扣稅＋補充保費）− 已沖帳金額 − 已退款金額
-   * ========================================================= */
-  function calcPaymentPrepaidBalance(payment, allocations = [], refunds = []) {
-    if (!payment || payment.kind !== 'receipt' || payment.status !== 'confirmed' || payment.voided_at) {
-      return { total: 0, allocated: 0, refunded: 0, prepaid: 0 };
-    }
-    const total = round2(Number(payment.cash_amount || 0) + Number(payment.withholding_tax || 0) + Number(payment.nhi_premium || 0));
-    const allocated = round2(
-      allocations
-        .filter((pa) => pa.payment_id === payment.id && !pa.voided_at)
-        .reduce((s, pa) => s + Number(pa.amount || 0), 0)
-    );
-    const refunded = round2(
-      refunds
-        .filter((rf) => rf.payment_id === payment.id && rf.status !== 'void' && !rf.voided_at)
-        .reduce((s, rf) => s + Number(rf.amount || 0), 0)
-    );
-    const prepaid = round2(total - allocated - refunded);
-    return { total, allocated, refunded, prepaid };
-  }
-
-  function calcTotalPrepaidBalance(payments = [], allocations = [], refunds = [], leaseId = null) {
-    return round2(
-      payments
-        .filter((p) => !leaseId || p.lease_id === leaseId)
-        .reduce((s, p) => s + calcPaymentPrepaidBalance(p, allocations, refunds).prepaid, 0)
-    );
   }
 
   /* =========================================================
@@ -1109,65 +1143,203 @@
   }
 
   /* =========================================================
-   * IndexedDB 核心（v2 自動遷移）
+   * IndexedDB 核心
    * ========================================================= */
   let _db = null;
-  const _dbs = new Map();
   function openDB(dbName = DB_NAME) {
     if (_dbs.has(dbName)) return Promise.resolve(_dbs.get(dbName));
+    if (typeof indexedDB === 'undefined') {
+      const err = new Error('此瀏覽器不支援 IndexedDB 儲存功能');
+      return Promise.reject(err);
+    }
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(dbName, DB_VERSION);
-      req.onupgradeneeded = (e) => {
-        const db = e.target.result;
-        for (const name of STORES) {
-          if (!db.objectStoreNames.contains(name)) {
-            const keyPath = name === 'meta' ? 'key' : 'id';
-            const store = db.createObjectStore(name, { keyPath });
-            if (name === 'properties') store.createIndex('code', 'code', { unique: true });
-            if (name === 'leases') { store.createIndex('property_id', 'property_id'); store.createIndex('tenant_id', 'tenant_id'); }
-            if (name === 'lease_rent_terms') store.createIndex('lease_id', 'lease_id');
-            if (name === 'deposits') store.createIndex('lease_id', 'lease_id', { unique: true });
-            if (name === 'deposit_transactions') store.createIndex('deposit_id', 'deposit_id');
-            if (name === 'rent_invoices') { store.createIndex('lease_id', 'lease_id'); store.createIndex('period_month', 'period_month'); }
-            if (name === 'rent_adjustments') store.createIndex('invoice_id', 'invoice_id');
-            if (name === 'rent_payments') { store.createIndex('lease_id', 'lease_id'); store.createIndex('client_request_id', 'client_request_id', { unique: true }); }
-            if (name === 'payment_allocations') { store.createIndex('payment_id', 'payment_id'); store.createIndex('invoice_id', 'invoice_id'); }
-            if (name === 'payment_refunds') { store.createIndex('payment_id', 'payment_id'); store.createIndex('lease_id', 'lease_id'); }
-            if (name === 'collection_logs') store.createIndex('lease_id', 'lease_id');
-            if (name === 'events') store.createIndex('lease_id', 'lease_id');
-            if (name === 'cases') store.createIndex('lease_id', 'lease_id');
-            if (name === 'documents') store.createIndex('entity_id', 'entity_id');
-            if (name === 'notifications') store.createIndex('dedupe_key', 'dedupe_key', { unique: true });
+      let settled = false;
+      let timer = null;
+      let upgradeFailedReason = '';
+
+      const finishReject = (err, isTimeout = false) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (isTimeout) err.isTimeout = true;
+        reject(err);
+      };
+      const finishResolve = (db) => {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        resolve(db);
+      };
+
+      let req;
+      try {
+        req = indexedDB.open(dbName, DB_VERSION);
+      } catch (e) {
+        finishReject(new Error('開啟資料庫失敗：' + (e && e.message ? e.message : String(e))));
+        return;
+      }
+
+      timer = setTimeout(() => {
+        const msg = '開啟資料庫逾時（超過 5 秒未回應，請關閉其他分頁或 APP 後重新整理）';
+        if (dbName === DB_NAME) {
+          if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', 'timeout', msg);
+          else setDiagStep('open', 'timeout', msg);
+          showGlobalError(msg, 'openDB.timeout');
+        }
+        finishReject(new Error(msg), true);
+      }, 5000);
+
+      req.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        const tx = event.target.transaction;
+        if (dbName === DB_NAME) setDiagStep('upgrade', 'pending', 'v1→v2 升級中');
+
+        if (!tx) {
+          upgradeFailedReason = '無法取得升級交易（event.target.transaction 為空），已保留原有 v1 資料';
+          if (dbName === DB_NAME) setDiagStep('upgrade', 'fail', upgradeFailedReason);
+          return;
+        }
+
+        tx.onabort = () => {
+          const msg = upgradeFailedReason || '資料庫 v1→v2 升級已中止，原有 v1 資料維持不變';
+          if (dbName === DB_NAME) {
+            setDiagStep('upgrade', 'fail', msg);
+            showGlobalError(msg, 'upgrade.onabort');
           }
+        };
+
+        try {
+          for (const name of STORES) {
+            if (!db.objectStoreNames.contains(name)) {
+              const keyPath = name === 'meta' ? 'key' : 'id';
+              const store = db.createObjectStore(name, { keyPath });
+              if (name === 'properties') store.createIndex('code', 'code', { unique: true });
+              if (name === 'leases') { store.createIndex('property_id', 'property_id'); store.createIndex('tenant_id', 'tenant_id'); }
+              if (name === 'lease_rent_terms') store.createIndex('lease_id', 'lease_id');
+              if (name === 'deposits') store.createIndex('lease_id', 'lease_id', { unique: true });
+              if (name === 'deposit_transactions') store.createIndex('deposit_id', 'deposit_id');
+              if (name === 'rent_invoices') { store.createIndex('lease_id', 'lease_id'); store.createIndex('period_month', 'period_month'); }
+              if (name === 'rent_adjustments') store.createIndex('invoice_id', 'invoice_id');
+              if (name === 'rent_payments') { store.createIndex('lease_id', 'lease_id'); store.createIndex('client_request_id', 'client_request_id', { unique: true }); }
+              if (name === 'payment_allocations') { store.createIndex('payment_id', 'payment_id'); store.createIndex('invoice_id', 'invoice_id'); }
+              if (name === 'payment_refunds') { store.createIndex('payment_id', 'payment_id'); store.createIndex('lease_id', 'lease_id'); }
+              if (name === 'collection_logs') store.createIndex('lease_id', 'lease_id');
+              if (name === 'events') store.createIndex('lease_id', 'lease_id');
+              if (name === 'cases') store.createIndex('lease_id', 'lease_id');
+              if (name === 'documents') store.createIndex('entity_id', 'entity_id');
+              if (name === 'notifications') store.createIndex('dedupe_key', 'dedupe_key', { unique: true });
+            }
+          }
+          if (dbName === DB_NAME) setDiagStep('upgrade', 'ok', 'v1→v2 完成');
+        } catch (err) {
+          upgradeFailedReason = '資料庫 v1→v2 升級失敗（已保留 v1 資料）：' + (err && err.message ? err.message : String(err));
+          try { tx.abort(); } catch (_) {}
+          if (dbName === DB_NAME) {
+            setDiagStep('upgrade', 'fail', upgradeFailedReason);
+            showGlobalError(upgradeFailedReason, 'upgrade');
+          }
+          finishReject(new Error(upgradeFailedReason));
         }
       };
+
       req.onblocked = () => {
-        showTabLockNotice('onblocked');
-        reject(new Error('請關閉其他分頁後重新開啟（資料庫升級被阻擋）'));
+        const msg = '請關閉其他分頁或 APP 後重新整理';
+        if (dbName === DB_NAME) {
+          setDiagStep('upgrade', 'fail', msg);
+          showGlobalError(msg, 'openDB.onblocked');
+        }
+        finishReject(new Error(msg));
       };
+
       req.onsuccess = (e) => {
         const db = e.target.result;
         db.onversionchange = () => {
           try { db.close(); } catch (_) {}
           _dbs.delete(dbName);
           if (dbName === DB_NAME) _db = null;
-          showTabLockNotice('onversionchange');
+          showGlobalError('請關閉其他分頁或 APP 後重新整理', 'db.onversionchange');
         };
         _dbs.set(dbName, db);
-        if (dbName === DB_NAME) _db = db;
-        resolve(db);
+        if (dbName === DB_NAME) {
+          _db = db;
+          setDiagStep('open', 'ok', `v${db.version}`);
+          if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', 'ok', '已是最新');
+        }
+        finishResolve(db);
       };
-      req.onerror = () => reject(req.error);
+
+      req.onerror = () => {
+        const raw = req.error && req.error.message ? req.error.message : '開啟資料庫失敗';
+        const msg = upgradeFailedReason || `開啟資料庫失敗：${raw}`;
+        if (dbName === DB_NAME) {
+          if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', 'fail', msg);
+          else setDiagStep('open', 'fail', msg);
+          showGlobalError(msg, 'openDB.onerror');
+        }
+        finishReject(new Error(msg));
+      };
     });
   }
-  function closeDB(dbName = DB_NAME) { const d = _dbs.get(dbName); if (d) { d.close(); _dbs.delete(dbName); } if (dbName === DB_NAME) _db = null; }
-  function resetDB(dbName = DB_NAME) {
-    closeDB(dbName);
+  const _dbs = new Map();
+  function closeAllDBs() {
+    for (const [name, d] of Array.from(_dbs.entries())) {
+      try { d.close(); } catch (_) {}
+      _dbs.delete(name);
+    }
+    _db = null;
+  }
+  function closeDB(dbName = DB_NAME) {
+    const d = _dbs.get(dbName);
+    if (d) {
+      try { d.close(); } catch (_) {}
+      _dbs.delete(dbName);
+    }
+    if (dbName === DB_NAME) _db = null;
+  }
+  function resetDB(dbName = DB_NAME, timeoutMs = 8000) {
+    if (dbName === DB_NAME) closeAllDBs();
+    else closeDB(dbName);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.deleteDatabase(dbName);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-      req.onblocked = () => reject(new Error('資料庫被其他分頁鎖定，請關閉其他分頁後再試'));
+      let settled = false;
+      let timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const msg = '清空／刪除資料庫逾時（超過 8 秒未完成，可能被其他分頁鎖定），請關閉其他分頁或 APP 後再試';
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.timeout');
+        reject(new Error(msg));
+      }, timeoutMs);
+      const finishOk = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const finishErr = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      };
+      let req;
+      try {
+        req = indexedDB.deleteDatabase(dbName);
+      } catch (e) {
+        const msg = '無法執行刪除資料庫：' + (e && e.message ? e.message : String(e));
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.catch');
+        finishErr(new Error(msg));
+        return;
+      }
+      req.onsuccess = () => finishOk();
+      req.onerror = () => {
+        const msg = '刪除資料庫失敗：' + (req.error && req.error.message ? req.error.message : '未知錯誤');
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.onerror');
+        finishErr(new Error(msg));
+      };
+      req.onblocked = () => {
+        const msg = '資料庫目前被其他分頁或連線鎖定，無法完成刪除。請關閉其他分頁或重新整理後再試。';
+        if (dbName === DB_NAME) showGlobalError(msg, 'resetDB.onblocked');
+        finishErr(new Error(msg));
+      };
     });
   }
   function txDone(tx) {
@@ -1185,7 +1357,6 @@
   }
   async function getAll(storeName, dbName = DB_NAME) {
     const db = await openDB(dbName);
-    if (!db.objectStoreNames.contains(storeName)) return [];
     const tx = db.transaction(storeName, 'readonly');
     return reqPromise(tx.objectStore(storeName).getAll());
   }
@@ -1228,7 +1399,7 @@
   }
 
   /* =========================================================
-   * 附件與 ZIP 備份／還原（相容舊版 v1 備份檔）
+   * 附件與 ZIP 備份／還原
    * ========================================================= */
   async function saveDocumentWithBlob({ entity_type, entity_id, category = 'photo', file_name, mime_type, bytes, dbName = DB_NAME }) {
     const docId = uuid();
@@ -1295,40 +1466,90 @@
     return { zipBlob, manifest };
   }
 
+  function withTimeout(promise, ms, label) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(`${label} 逾時（超過 ${Math.round(ms / 1000)} 秒未完成）`));
+      }, ms);
+      promise.then(
+        (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } },
+        (e) => { if (!settled) { settled = true; clearTimeout(timer); reject(e); } }
+      );
+    });
+  }
+
   async function importBackupZip(arrayBuffer, dbName = DB_NAME) {
-    const dec = new TextDecoder('utf-8');
-    const files = zipParse(arrayBuffer);
-    if (!files.has('manifest.json') || !files.has('data.json')) {
-      throw new Error('備份檔缺少 manifest.json 或 data.json');
-    }
-    const manifest = JSON.parse(dec.decode(files.get('manifest.json')));
-    if (manifest.app !== 'smart_shop_lease') throw new Error('這不是本 APP 的備份檔');
-    const tables = JSON.parse(dec.decode(files.get('data.json')));
+    const run = async () => {
+      const dec = new TextDecoder('utf-8');
+      const files = zipParse(arrayBuffer);
+      if (!files.has('manifest.json') || !files.has('data.json')) {
+        throw new Error('備份檔缺少 manifest.json 或 data.json');
+      }
+      const manifest = JSON.parse(dec.decode(files.get('manifest.json')));
+      if (manifest.app !== 'smart_shop_lease') throw new Error('這不是本 APP 的備份檔');
+      const tables = JSON.parse(dec.decode(files.get('data.json')));
 
-    const blobsToRestore = [];
-    for (const f of (manifest.files || [])) {
-      const raw = files.get(f.path);
-      if (!raw) throw new Error(`備份檔缺少附件：${f.path}`);
-      const h = await sha256Hex(raw);
-      if (f.sha256 && h !== f.sha256) throw new Error(`附件 SHA-256 不符：${f.id}`);
-      blobsToRestore.push({ id: f.id, mime_type: f.mime_type || 'application/octet-stream', data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) });
-    }
+      const blobsToRestore = [];
+      for (const f of (manifest.files || [])) {
+        const raw = files.get(f.path);
+        if (!raw) throw new Error(`備份檔缺少附件：${f.path}`);
+        const h = await sha256Hex(raw);
+        if (f.sha256 && h !== f.sha256) throw new Error(`附件 SHA-256 不符：${f.id}`);
+        blobsToRestore.push({ id: f.id, mime_type: f.mime_type || 'application/octet-stream', data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) });
+      }
 
-    const db = await openDB(dbName);
-    const tx = db.transaction(STORES, 'readwrite');
-    for (const s of STORES) tx.objectStore(s).clear();
-    for (const s of STORES) {
-      if (s === 'document_blobs') continue;
-      const os = tx.objectStore(s);
-      // 舊版備份若無新增資料表（如 payment_refunds, collection_logs），自動以空陣列相容
-      for (const r of (tables[s] || [])) os.put(r);
-    }
-    const blobStore = tx.objectStore('document_blobs');
-    for (const b of blobsToRestore) blobStore.put(b);
-    await txDone(tx);
+      // 還原前先關閉既有連線並重建資料庫，避免舊連線卡住或鎖定
+      if (dbName === DB_NAME) closeAllDBs();
+      else closeDB(dbName);
+      await resetDB(dbName);
 
-    await setMeta('last_restore_at', nowIso(), dbName);
-    return { manifest, restoredFiles: blobsToRestore.length };
+      const db = await openDB(dbName);
+      const tx = db.transaction(STORES, 'readwrite');
+      for (const s of STORES) tx.objectStore(s).clear();
+      for (const s of STORES) {
+        if (s === 'document_blobs') continue;
+        const os = tx.objectStore(s);
+        for (const r of (tables[s] || [])) os.put(r);
+      }
+      const blobStore = tx.objectStore('document_blobs');
+      for (const b of blobsToRestore) blobStore.put(b);
+      await txDone(tx);
+
+      await setMeta('last_restore_at', nowIso(), dbName);
+
+      // 還原後重新開啟讀取實際筆數，並與 manifest.counts 比對
+      const checkKeys = [
+        ['properties', '店面'],
+        ['tenants', '租客'],
+        ['leases', '租約'],
+        ['rent_invoices', '帳單'],
+        ['rent_payments', '收款'],
+        ['payment_refunds', '退款']
+      ];
+      const actualCounts = {};
+      const mismatches = [];
+      const mCounts = manifest.counts || {};
+      for (const [store, label] of checkKeys) {
+        const rows = await getAll(store, dbName);
+        actualCounts[store] = rows.length;
+        const expected = mCounts[store];
+        if (typeof expected === 'number' && rows.length !== expected) {
+          mismatches.push(`${label}（預期 ${expected}，實際 ${rows.length}）`);
+        }
+      }
+      const actualBlobs = await getAll('document_blobs', dbName);
+      actualCounts.document_blobs = actualBlobs.length;
+      const expectedFiles = typeof manifest.files_count === 'number' ? manifest.files_count : (manifest.files || []).length;
+      if (actualBlobs.length !== expectedFiles) {
+        mismatches.push(`附件（預期 ${expectedFiles}，實際 ${actualBlobs.length}）`);
+      }
+
+      return { manifest, restoredFiles: actualBlobs.length, actualCounts, mismatches };
+    };
+    return withTimeout(run(), 20000, '還原資料庫');
   }
 
   async function isBackupOverdue(days = 7) {
@@ -1353,27 +1574,24 @@
     }
   }
 
-  window.refreshStats = refreshStats;
-  async function refreshStats() {
+  window.refreshStats = refreshStats; async function refreshStats() {
     const today = todayTaipei();
     const curMonth = today.slice(0, 7);
-    const [props, tenants, leases, payments, allocs, refunds, balances, tasks] = await Promise.all([
+    const [props, tenants, leases, payments, balances, tasks, creditSummary] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
-      getAll('rent_payments'), getAll('payment_allocations'), getAll('payment_refunds'),
-      getInvoiceBalances(null, today), getAll('tasks')
+      getAll('rent_payments'), getInvoiceBalances(null, today), getAll('tasks'),
+      getCreditBalanceSummary(null)
     ]);
 
     const propCnt = props.filter((x) => !x.voided_at).length;
     const tenCnt = tenants.filter((x) => !x.voided_at).length;
     const invCnt = balances.filter((x) => !x.voided_at && x.status !== 'void').length;
     const payCnt = payments.filter((x) => !x.voided_at && x.status !== 'void').length;
-    const refCnt = refunds.filter((x) => !x.voided_at && x.status !== 'void').length;
 
     const monthInvs = balances.filter((b) => !b.voided_at && b.status !== 'void' && (b.period_month || '').slice(0, 7) === curMonth);
     const monthDue = round2(monthInvs.reduce((s, b) => s + Number(b.amount_due || 0), 0));
     const monthPaid = round2(monthInvs.reduce((s, b) => s + Number(b.paid || 0), 0));
     const monthBal = round2(monthInvs.reduce((s, b) => s + Math.max(0, Number(b.balance || 0)), 0));
-    const prepaidTotal = calcTotalPrepaidBalance(payments, allocs, refunds);
     const overdueCnt = balances.filter((b) => !b.voided_at && b.status === 'open' && b.display_status === 'overdue').length;
     const expiringCnt = leases.filter((l) => {
       if (l.voided_at || !['active', 'terminating'].includes(l.status)) return false;
@@ -1384,22 +1602,23 @@
     document.getElementById('kpiMonthDue').textContent = fmtMoney(monthDue);
     document.getElementById('kpiMonthPaid').textContent = fmtMoney(monthPaid);
     document.getElementById('kpiMonthBal').textContent = fmtMoney(monthBal);
-    document.getElementById('kpiPrepaidBal').textContent = fmtMoney(prepaidTotal);
     document.getElementById('kpiOverdueCnt').textContent = `${overdueCnt} 筆`;
     document.getElementById('kpiExpiringCnt').textContent = `${expiringCnt} 件`;
+    const kpiCreditEl = document.getElementById('kpiCreditBalance');
+    if (kpiCreditEl) kpiCreditEl.textContent = fmtMoney(creditSummary.totalRemaining);
 
     const openTasks = tasks.filter((t) => !t.voided_at && t.status !== 'done').slice(0, 5);
     document.getElementById('dashTasksList').innerHTML = openTasks.length
       ? openTasks.map((tk) => `<div class="row"><div><strong>${esc(tk.title)}</strong>${tk.due_date ? `<div class="detail">期限：${toROC(tk.due_date)}</div>` : ''}</div><button class="btn secondary sm" onclick="window._toggleTask('${tk.id}').then(() => refreshStats())">完成</button></div>`).join('')
       : '<div class="detail">目前沒有未完成的待辦事項。</div>';
 
-    document.getElementById('statsGrid').textContent = `店面 ${propCnt}・租客 ${tenCnt}・帳單 ${invCnt}・收款 ${payCnt}・退款 ${refCnt}`;
+    document.getElementById('statsGrid').textContent = `店面 ${propCnt}・租客 ${tenCnt}・帳單 ${invCnt}・收款 ${payCnt}`;
     const propInline = document.getElementById('propCountInline');
     if (propInline) propInline.textContent = propCnt;
   }
 
   /* =========================================================
-   * 財務核心函式
+   * 步驟 1 財務引擎（保留）
    * ========================================================= */
   async function createProperty(data, dbName = DB_NAME) {
     const code = (data.code || '').trim();
@@ -1432,6 +1651,60 @@
     const deposit = await putWithAudit('deposits', { lease_id: lease.id, agreed_amount: round2(deposit_agreed || 0), settlement_status: 'not_received' }, 'INSERT', null, dbName);
     return { lease, term, deposit };
   }
+  async function deleteLease(leaseId, dbName = DB_NAME) {
+    const [lease, payments, deposits, depTxns, invoices, rentTerms] = await Promise.all([
+      getById('leases', leaseId, dbName),
+      getAll('rent_payments', dbName),
+      getAll('deposits', dbName),
+      getAll('deposit_transactions', dbName),
+      getAll('rent_invoices', dbName),
+      getAll('lease_rent_terms', dbName)
+    ]);
+    if (!lease) throw new Error('找不到此租約。');
+    const leasePayments = payments.filter((p) => p.lease_id === leaseId);
+    const leaseDeps = deposits.filter((d) => d.lease_id === leaseId);
+    const depIds = new Set(leaseDeps.map((d) => d.id));
+    const leaseDepTxns = depTxns.filter((t) => depIds.has(t.deposit_id));
+    if (leasePayments.length > 0 || leaseDepTxns.length > 0) {
+      const reasons = [];
+      if (leasePayments.length > 0) reasons.push(`收款紀錄 ${leasePayments.length} 筆`);
+      if (leaseDepTxns.length > 0) reasons.push(`押金異動紀錄 ${leaseDepTxns.length} 筆`);
+      throw new Error(`無法刪除此租約，原因：已有${reasons.join('、')}。為保留帳務與稽核完整性，請改將租約狀態設為「已結束」。`);
+    }
+    const leaseInvs = invoices.filter((i) => i.lease_id === leaseId);
+    const leaseTerms = rentTerms.filter((t) => t.lease_id === leaseId);
+    const db = await openDB(dbName);
+    const ts = nowIso();
+    const tx = db.transaction(['leases', 'lease_rent_terms', 'deposits', 'rent_invoices', 'audit_logs'], 'readwrite');
+    tx.objectStore('leases').delete(leaseId);
+    tx.objectStore('audit_logs').put({
+      id: uuid(), table_name: 'leases', record_id: leaseId, action: 'DELETE',
+      old_data: lease, new_data: null, created_at: ts
+    });
+    for (const inv of leaseInvs) {
+      tx.objectStore('rent_invoices').delete(inv.id);
+      tx.objectStore('audit_logs').put({
+        id: uuid(), table_name: 'rent_invoices', record_id: inv.id, action: 'DELETE',
+        old_data: inv, new_data: null, created_at: ts
+      });
+    }
+    for (const dep of leaseDeps) {
+      tx.objectStore('deposits').delete(dep.id);
+      tx.objectStore('audit_logs').put({
+        id: uuid(), table_name: 'deposits', record_id: dep.id, action: 'DELETE',
+        old_data: dep, new_data: null, created_at: ts
+      });
+    }
+    for (const term of leaseTerms) {
+      tx.objectStore('lease_rent_terms').delete(term.id);
+      tx.objectStore('audit_logs').put({
+        id: uuid(), table_name: 'lease_rent_terms', record_id: term.id, action: 'DELETE',
+        old_data: term, new_data: null, created_at: ts
+      });
+    }
+    await txDone(tx);
+    return { deletedInvoices: leaseInvs.length, deletedDeposits: leaseDeps.length };
+  }
   async function getInvoiceBalances(leaseId = null, today = todayTaipei(), dbName = DB_NAME) {
     const [invoices, adjustments, payments, allocations, depositTxns] = await Promise.all([
       getAll('rent_invoices', dbName), getAll('rent_adjustments', dbName), getAll('rent_payments', dbName), getAll('payment_allocations', dbName), getAll('deposit_transactions', dbName)
@@ -1453,18 +1726,89 @@
       return { ...inv, amount_due, paid, balance, display_status };
     });
   }
-  async function applyCredit(leaseId, dbName = DB_NAME) {
-    const [payments, allocations, refunds, balances] = await Promise.all([
+  /* =========================================================
+   * 預收款餘額共用計算函式與獨立退款（v6.0.6）
+   * 預收餘額 = 有效收款（現金＋代扣稅＋補充保費）− 已沖帳金額 − 已退款金額
+   * ========================================================= */
+  function computePaymentCredit(payment, allocations, refunds) {
+    if (!payment || payment.kind !== 'receipt' || payment.status !== 'confirmed' || payment.voided_at) {
+      return { total: 0, allocated: 0, refunded: 0, remaining: 0 };
+    }
+    const total = round2(Number(payment.cash_amount || 0) + Number(payment.withholding_tax || 0) + Number(payment.nhi_premium || 0));
+    const allocated = round2(
+      allocations
+        .filter((pa) => pa.payment_id === payment.id && !pa.voided_at)
+        .reduce((s, pa) => s + Number(pa.amount || 0), 0)
+    );
+    const refunded = round2(
+      refunds
+        .filter((rf) => rf.payment_id === payment.id && !rf.voided_at && rf.status !== 'void')
+        .reduce((s, rf) => s + Number(rf.amount || 0), 0)
+    );
+    const remaining = round2(Math.max(0, total - allocated - refunded));
+    return { total, allocated, refunded, remaining };
+  }
+
+  async function getCreditBalanceSummary(leaseId = null, dbName = DB_NAME) {
+    const [payments, allocations, refunds] = await Promise.all([
       getAll('rent_payments', dbName),
       getAll('payment_allocations', dbName),
-      getAll('payment_refunds', dbName),
-      getInvoiceBalances(leaseId, todayTaipei(), dbName)
+      getAll('payment_refunds', dbName)
     ]);
+    const filtered = payments.filter((p) =>
+      (!leaseId || p.lease_id === leaseId) &&
+      p.kind === 'receipt' &&
+      p.status === 'confirmed' &&
+      !p.voided_at
+    );
+    const byPayment = new Map();
+    let totalRemaining = 0;
+    let totalRefunded = 0;
+    for (const p of filtered) {
+      const c = computePaymentCredit(p, allocations, refunds);
+      byPayment.set(p.id, c);
+      totalRemaining = round2(totalRemaining + c.remaining);
+      totalRefunded = round2(totalRefunded + c.refunded);
+    }
+    return { totalRemaining, totalRefunded, byPayment };
+  }
+
+  async function refundPayment({ payment_id, refund_date, amount, method = 'transfer', proof_note = '', memo = '' }, dbName = DB_NAME) {
+    const amt = round2(Number(amount));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      throw new Error('退款金額必須大於 0');
+    }
+    const payment = await getById('rent_payments', payment_id, dbName);
+    if (!payment || payment.voided_at || payment.status !== 'confirmed' || payment.kind !== 'receipt') {
+      throw new Error('找不到有效的收款紀錄，無法退款');
+    }
+    const [allocs, refunds] = await Promise.all([
+      getAll('payment_allocations', dbName),
+      getAll('payment_refunds', dbName)
+    ]);
+    const credit = computePaymentCredit(payment, allocs, refunds);
+    if (amt > credit.remaining) {
+      throw new Error(`退款金額（${fmtMoney(amt)}）超過該筆預收餘額（${fmtMoney(credit.remaining)}）`);
+    }
+    return putWithAudit('payment_refunds', {
+      payment_id: payment.id,
+      lease_id: payment.lease_id,
+      refund_date: refund_date || todayTaipei(),
+      amount: amt,
+      method,
+      proof_note: (proof_note || '').trim(),
+      memo: (memo || '').trim(),
+      status: 'confirmed'
+    }, 'INSERT', null, dbName);
+  }
+
+  async function applyCredit(leaseId, dbName = DB_NAME) {
+    const [payments, allocations, refunds, balances] = await Promise.all([getAll('rent_payments', dbName), getAll('payment_allocations', dbName), getAll('payment_refunds', dbName), getInvoiceBalances(leaseId, todayTaipei(), dbName)]);
     const openInvoices = balances.filter((b) => b.status === 'open' && !b.voided_at && b.balance > 0).sort((a, b) => a.due_date.localeCompare(b.due_date));
     const validReceipts = payments.filter((p) => p.lease_id === leaseId && p.kind === 'receipt' && p.status === 'confirmed' && !p.voided_at).sort((a, b) => a.paid_on.localeCompare(b.paid_on));
     let total = 0;
     for (const p of validReceipts) {
-      let left = calcPaymentPrepaidBalance(p, allocations, refunds).prepaid;
+      let left = computePaymentCredit(p, allocations, refunds).remaining;
       for (const inv of openInvoices) {
         if (left <= 0 || inv.balance <= 0) continue;
         const use = round2(Math.min(left, inv.balance));
@@ -1497,11 +1841,11 @@
     for (const lid of affected) await applyCredit(lid, dbName);
     return created;
   }
-  async function recordPayment({ lease_id, paid_on, cash_amount = 0, withholding_tax = 0, nhi_premium = 0, method = 'transfer', reference_no = '', client_request_id, preferred_invoice_id = null }, dbName = DB_NAME) {
+  async function recordPayment({ lease_id, paid_on, cash_amount = 0, withholding_tax = 0, nhi_premium = 0, method = 'transfer', client_request_id, preferred_invoice_id = null }, dbName = DB_NAME) {
     const dup = (await getAll('rent_payments', dbName)).find((p) => p.client_request_id === client_request_id);
     if (dup) return dup;
     const total = round2(Number(cash_amount) + Number(withholding_tax) + Number(nhi_premium));
-    const payment = await putWithAudit('rent_payments', { lease_id, kind: 'receipt', paid_on, cash_amount: round2(cash_amount), withholding_tax: round2(withholding_tax), nhi_premium: round2(nhi_premium), method, reference_no: (reference_no || '').trim(), status: 'confirmed', reversal_reason: null, client_request_id }, 'INSERT', null, dbName);
+    const payment = await putWithAudit('rent_payments', { lease_id, kind: 'receipt', paid_on, cash_amount: round2(cash_amount), withholding_tax: round2(withholding_tax), nhi_premium: round2(nhi_premium), method, reference_no: '', status: 'confirmed', reversal_reason: null, client_request_id }, 'INSERT', null, dbName);
     const balances = (await getInvoiceBalances(lease_id, todayTaipei(), dbName)).filter((b) => b.status === 'open' && !b.voided_at && b.balance > 0).sort((a, b) => (b.id === preferred_invoice_id ? 1 : 0) - (a.id === preferred_invoice_id ? 1 : 0) || a.due_date.localeCompare(b.due_date));
     let left = total;
     for (const inv of balances) {
@@ -1512,42 +1856,6 @@
     }
     return payment;
   }
-
-  /* =========================================================
-   * 預收款退款函式（v6.1.0 新增）
-   * ========================================================= */
-  async function recordPaymentRefund({ payment_id, refund_date, amount, method = 'transfer', note = '' }, dbName = DB_NAME) {
-    const amt = round2(Number(amount));
-    if (!amt || amt <= 0) throw new Error('退款金額必須大於 0');
-    const payment = await getById('rent_payments', payment_id, dbName);
-    if (!payment || payment.status !== 'confirmed' || payment.voided_at) throw new Error('找不到有效的原收款紀錄');
-    const [allocs, refunds] = await Promise.all([getAll('payment_allocations', dbName), getAll('payment_refunds', dbName)]);
-    const { prepaid } = calcPaymentPrepaidBalance(payment, allocs, refunds);
-    if (amt > prepaid) {
-      throw new Error(`退款金額超過預收餘額：目前可退 ${fmtMoney(prepaid)}，欲退 ${fmtMoney(amt)}`);
-    }
-    return putWithAudit('payment_refunds', {
-      payment_id: payment.id,
-      lease_id: payment.lease_id,
-      refund_date: refund_date || todayTaipei(),
-      amount: amt,
-      method: method || 'transfer',
-      note: (note || '').trim(),
-      status: 'confirmed'
-    }, 'INSERT', null, dbName);
-  }
-
-  async function voidPaymentSafe(payId, reason, dbName = DB_NAME) {
-    const p = await getById('rent_payments', payId, dbName);
-    if (!p) throw new Error('找不到收款紀錄');
-    const refunds = (await getAll('payment_refunds', dbName)).filter((r) => r.payment_id === payId && r.status !== 'void' && !r.voided_at);
-    if (refunds.length > 0) {
-      const refundedAmt = round2(refunds.reduce((s, r) => s + Number(r.amount || 0), 0));
-      throw new Error(`此筆收款的預收款已有退款紀錄（合計 ${fmtMoney(refundedAmt)}），無法直接沖銷。請先確認退款紀錄。`);
-    }
-    return putWithAudit('rent_payments', { ...p, status: 'void', reversal_reason: reason.trim() }, 'VOID', p, dbName);
-  }
-
   async function makeSamplePngBytes() {
     const c = document.createElement('canvas');
     c.width = 120; c.height = 80;
@@ -1560,7 +1868,7 @@
   }
 
   /* =========================================================
-   * 自我測試（完整保留原測試＋新增 v6.1.0 預收退款測試）
+   * 自我測試
    * ========================================================= */
   async function runSelfTests() {
     const live = document.getElementById('testLiveStatus');
@@ -1580,11 +1888,69 @@
 
     try {
       const DB = TEST_DB_NAME;
+      await check('R04', 'v1→v2 升級保留既有店面、租約、帳單與附件', async () => {
+        const V1_DB = 'smart_shop_lease_v1_upgrade_test_db';
+        const deleteV1 = (name) => new Promise((res, rej) => {
+          closeDB(name);
+          const r = indexedDB.deleteDatabase(name);
+          r.onsuccess = () => res();
+          r.onerror = () => rej(r.error);
+          r.onblocked = () => res();
+        });
+        await deleteV1(V1_DB);
+
+        const v1Db = await new Promise((resolve, reject) => {
+          const r = indexedDB.open(V1_DB, 1);
+          r.onupgradeneeded = (ev) => {
+            const d = ev.target.result;
+            const v1Stores = ['properties','tenants','leases','lease_rent_terms','deposits','deposit_transactions','rent_invoices','rent_adjustments','rent_payments','payment_allocations','cases','events','maintenance_requests','inspections','expenses','tasks','documents','document_blobs','notifications','audit_logs','meta'];
+            for (const s of v1Stores) {
+              if (!d.objectStoreNames.contains(s)) {
+                d.createObjectStore(s, { keyPath: s === 'meta' ? 'key' : 'id' });
+              }
+            }
+          };
+          r.onsuccess = () => resolve(r.result);
+          r.onerror = () => reject(r.error);
+        });
+
+        const propId = 'v1-prop-1';
+        const leaseId = 'v1-lease-1';
+        const invId = 'v1-inv-1';
+        const docId = 'v1-doc-1';
+        const sampleBytes = await makeSamplePngBytes();
+        const tx = v1Db.transaction(['properties', 'leases', 'rent_invoices', 'documents', 'document_blobs'], 'readwrite');
+        tx.objectStore('properties').put({ id: propId, code: 'V1A', name: 'v1店面', status: 'rented' });
+        tx.objectStore('leases').put({ id: leaseId, property_id: propId, tenant_id: 't1', start_date: '2026-01-01', end_date: '2026-12-31', billing_day: 5, status: 'active' });
+        tx.objectStore('rent_invoices').put({ id: invId, lease_id: leaseId, period_month: '2026-01-01', due_date: '2026-01-05', amount: 30000, status: 'open' });
+        tx.objectStore('documents').put({ id: docId, entity_type: 'property', entity_id: propId, file_name: 'v1.png', mime_type: 'image/png', size_bytes: sampleBytes.byteLength });
+        tx.objectStore('document_blobs').put({ id: docId, mime_type: 'image/png', data: sampleBytes.buffer.slice(0) });
+        await txDone(tx);
+        v1Db.close();
+
+        const v2Db = await openDB(V1_DB);
+        const hasRefunds = v2Db.objectStoreNames.contains('payment_refunds');
+        const hasLogs = v2Db.objectStoreNames.contains('collection_logs');
+        const [pRow, lRow, iRow, dRow, bRow] = await Promise.all([
+          getById('properties', propId, V1_DB),
+          getById('leases', leaseId, V1_DB),
+          getById('rent_invoices', invId, V1_DB),
+          getById('documents', docId, V1_DB),
+          getById('document_blobs', docId, V1_DB)
+        ]);
+        await deleteV1(V1_DB);
+        if (!hasRefunds || !hasLogs || !pRow || !lRow || !iRow || !dRow || !bRow) {
+          throw new Error('v1→v2 升級後資料或新表不完整');
+        }
+        return '店面、租約、帳單、附件皆保留，並新增 payment_refunds / collection_logs';
+      });
+
       await resetDB(DB);
       await openDB(DB);
 
       let prop, tenant, lease, doc, zipBuf;
 
+      // 步驟 1 — 10 項核心財務規則測試（使用固定基準日期，不依賴今天）
       await check('F01', '店面代號唯一性與統編 8 碼檢核', async () => {
         prop = await createProperty({ code: 'T01', name: '測試店面', address: '桃園市中壢區中正路1號', area_ping: 25 }, DB);
         let dupErr = false;
@@ -1623,6 +1989,7 @@
 
       await check('F05a', '部分付款（未到期＝partial）', async () => {
         await recordPayment({ lease_id: lease.id, paid_on: '2026-01-25', cash_amount: 16500, withholding_tax: 3500, nhi_premium: 0, client_request_id: 'req-f05' }, DB);
+        // 1 月帳單到期日為 2026-01-31，以固定日期 2026-01-30 檢核（未到期）
         const bals = await getInvoiceBalances(lease.id, '2026-01-30', DB);
         const inv1 = bals.find((b) => b.period_month === '2026-01-01');
         if (inv1.paid !== 20000 || inv1.balance !== 15000 || inv1.display_status !== 'partial') {
@@ -1632,6 +1999,7 @@
       });
 
       await check('F05b', '部分付款（過繳款日且未繳清＝overdue）', async () => {
+        // 1 月帳單到期日為 2026-01-31，以固定日期 2026-02-01 檢核（已逾期）
         const bals = await getInvoiceBalances(lease.id, '2026-02-01', DB);
         const inv1 = bals.find((b) => b.period_month === '2026-01-01');
         if (inv1.paid !== 20000 || inv1.balance !== 15000 || inv1.display_status !== 'overdue') {
@@ -1649,6 +2017,8 @@
       });
 
       await check('F07', '超額預收自動沖抵後續帳單', async () => {
+        // 既有付款 20,000 + 本次 60,000 = 80,000
+        // 1月 35,000 (剩 0) / 2月 35,000 (剩 0) / 3月 35,000 (已沖抵 10,000，餘 25,000)
         await recordPayment({ lease_id: lease.id, paid_on: '2026-02-05', cash_amount: 60000, withholding_tax: 0, nhi_premium: 0, client_request_id: 'req-f07' }, DB);
         const bals = await getInvoiceBalances(lease.id, '2026-03-10', DB);
         const inv1 = bals.find((b) => b.period_month === '2026-01-01');
@@ -1661,6 +2031,7 @@
       });
 
       await check('F08', '帳單調整（減免／加項）核准生效', async () => {
+        // 3月原應收 35,000，減免 2,000 => 應收 33,000；已沖抵 10,000 => 餘額 23,000
         const invs = await getAll('rent_invoices', DB);
         const inv3 = invs.find((i) => i.lease_id === lease.id && i.period_month === '2026-03-01');
         await putWithAudit('rent_adjustments', { invoice_id: inv3.id, reason: '漏水減免', amount: -2000, status: 'approved' }, 'INSERT', null, DB);
@@ -1693,6 +2064,7 @@
         return '押金抵租 NT$ 5,000 已記錄';
       });
 
+      // 步驟 2 — 附件、ZIP 備份／還原、提醒
       await check('Z01', '存照片與 SHA-256', async () => {
         doc = await saveDocumentWithBlob({
           entity_type: 'property', entity_id: prop.id, category: 'photo',
@@ -1737,69 +2109,56 @@
         return '起帳日前 0 帳單、事件修改保留 v2 稽核紀錄';
       });
 
-      // v6.1.0 第一批新增自我測試：預收款退款、超額阻擋、沖銷阻擋、ZIP 備份還原一致
-      await check('R01', '預收款退款計算（50,000 − 15,000 ＝ 35,000；退 10,000 剩 25,000）', async () => {
-        const p2 = await createProperty({ code: 'RF1', name: '退款測試店面', address: '中壢測試路1號', area_ping: 15 }, DB);
-        const t2 = await createTenant({ kind: 'person', name: '王小明', phone: '0900111222' }, DB);
-        const { lease: l3 } = await createLease({
-          property_id: p2.id, tenant_id: t2.id,
-          start_date: '2026-05-01', end_date: '2026-05-31',
-          billing_from: '2026-05-01', billing_day: 5,
-          monthly_rent: 15000, deposit_agreed: 30000
-        }, DB);
-        await generateInvoices('2026-05-31', DB);
-        const pay = await recordPayment({
-          lease_id: l3.id, paid_on: '2026-05-02', cash_amount: 50000,
-          withholding_tax: 0, nhi_premium: 0, method: 'transfer',
-          client_request_id: 'req-r01'
-        }, DB);
-
-        let [allocs, refs] = await Promise.all([getAll('payment_allocations', DB), getAll('payment_refunds', DB)]);
-        const before = calcPaymentPrepaidBalance(pay, allocs, refs);
-        if (before.allocated !== 15000 || before.prepaid !== 35000) {
-          throw new Error(`退款前預收異常：已抵=${before.allocated}, 預收=${before.prepaid}`);
-        }
-
-        await recordPaymentRefund({ payment_id: pay.id, refund_date: '2026-05-05', amount: 10000, method: 'transfer', note: '退還部分預收' }, DB);
-        [allocs, refs] = await Promise.all([getAll('payment_allocations', DB), getAll('payment_refunds', DB)]);
-        const after = calcPaymentPrepaidBalance(pay, allocs, refs);
-        if (after.allocated !== 15000 || after.refunded !== 10000 || after.prepaid !== 25000) {
-          throw new Error(`退款後異常：已抵=${after.allocated}, 已退=${after.refunded}, 預收=${after.prepaid}`);
-        }
-        return `輸入 收50,000／帳單15,000／退10,000｜預期 25,000｜實際 ${after.prepaid}`;
-      });
-
-      await check('R02', '超額退款阻擋（再退 30,000 必須被拒絕）與沖銷阻擋', async () => {
-        const pays = await getAll('rent_payments', DB);
-        const pay = pays.find((x) => x.client_request_id === 'req-r01');
-        let overBlocked = false;
-        try {
-          await recordPaymentRefund({ payment_id: pay.id, refund_date: '2026-05-06', amount: 30000, method: 'transfer' }, DB);
-        } catch (e) { if (e.message.includes('超過預收餘額')) overBlocked = true; }
-        if (!overBlocked) throw new Error('再退 30,000 未被阻擋');
-
-        let voidBlocked = false;
-        try {
-          await voidPaymentSafe(pay.id, '嘗試沖銷已退款收款', DB);
-        } catch (e) { if (e.message.includes('已有退款紀錄')) voidBlocked = true; }
-        if (!voidBlocked) throw new Error('已退款之收款沖銷未被阻擋');
-        return '輸入 再退30,000與沖銷原收款｜預期 兩者皆拒絕｜實際 皆正確阻擋';
-      });
-
-      await check('R03', 'ZIP 匯出、清空測試庫、還原後退款與預收餘額一致', async () => {
-        const { zipBlob } = await exportBackupZip(DB, false);
-        const buf = await zipBlob.arrayBuffer();
+      await check('RF01', '預收款退款（35,000 退 10,000 = 25,000；再退 30,000 拒絕；ZIP 還原一致）', async () => {
         await resetDB(DB);
         await openDB(DB);
-        await importBackupZip(buf, DB);
+        const rp = await createProperty({ code: 'RF1', name: '退款測試店面', address: '中壢測試' }, DB);
+        const rt = await createTenant({ name: '退款測試租客' }, DB);
+        const rl = (await createLease({
+          property_id: rp.id, tenant_id: rt.id,
+          start_date: '2026-06-01', end_date: '2027-05-31',
+          billing_from: '2026-06-01', billing_day: 5,
+          monthly_rent: 35000, deposit_agreed: 0
+        }, DB)).lease;
+        // 尚無帳單時收款 35,000，全部成為預收款
+        const pay = await recordPayment({
+          lease_id: rl.id, paid_on: '2026-05-20',
+          cash_amount: 35000, withholding_tax: 0, nhi_premium: 0,
+          client_request_id: 'req-rf-35000'
+        }, DB);
+        const c0 = await getCreditBalanceSummary(rl.id, DB);
+        if (c0.totalRemaining !== 35000) throw new Error(`初始預收應為 35000，實際 ${c0.totalRemaining}`);
 
-        const [pays, allocs, refs] = await Promise.all([getAll('rent_payments', DB), getAll('payment_allocations', DB), getAll('payment_refunds', DB)]);
-        const pay = pays.find((x) => x.client_request_id === 'req-r01');
-        const restored = calcPaymentPrepaidBalance(pay, allocs, refs);
-        if (restored.allocated !== 15000 || restored.refunded !== 10000 || restored.prepaid !== 25000) {
-          throw new Error(`還原後不一致：已抵=${restored.allocated}, 已退=${restored.refunded}, 預收=${restored.prepaid}`);
+        // 退款 10,000 => 餘額必須為 25,000
+        await refundPayment({
+          payment_id: pay.id, refund_date: '2026-05-21',
+          amount: 10000, method: 'transfer', proof_note: '末五碼99999'
+        }, DB);
+        const c1 = await getCreditBalanceSummary(rl.id, DB);
+        if (c1.totalRemaining !== 25000 || c1.totalRefunded !== 10000) {
+          throw new Error(`退款 10,000 後預收應為 25000 / 已退 10000，實際 ${c1.totalRemaining} / ${c1.totalRefunded}`);
         }
-        return `預期 已退10,000／預收25,000｜實際 已退${restored.refunded}／預收${restored.prepaid}`;
+
+        // 再退 30,000 必須被拒絕
+        let overRejected = false;
+        try {
+          await refundPayment({ payment_id: pay.id, refund_date: '2026-05-22', amount: 30000, method: 'cash' }, DB);
+        } catch (e) { overRejected = true; }
+        if (!overRejected) throw new Error('超過預收餘額的 30,000 退款未被拒絕');
+
+        // 匯出 ZIP、清空測試庫、還原後檢查退款與預收餘額一致
+        const { zipBlob } = await exportBackupZip(DB, false);
+        const rfZipBuf = await zipBlob.arrayBuffer();
+        await resetDB(DB);
+        await openDB(DB);
+        await importBackupZip(rfZipBuf, DB);
+
+        const cAfter = await getCreditBalanceSummary(rl.id, DB);
+        const rfRows = await getAll('payment_refunds', DB);
+        if (rfRows.length !== 1 || cAfter.totalRemaining !== 25000 || cAfter.totalRefunded !== 10000) {
+          throw new Error(`ZIP 還原後不一致：rows=${rfRows.length}, rem=${cAfter.totalRemaining}, ref=${cAfter.totalRefunded}`);
+        }
+        return '35,000 → 退 10,000 餘 25,000；再退 30,000 已拒絕；ZIP 還原後一致';
       });
 
       await resetDB(DB);
@@ -1830,8 +2189,9 @@
     }
   }
 
+
   /* =========================================================
-   * UI 渲染與互動
+   * 步驟 4：店面、租客、租約與押金、帳單與收款（新增／查看／修改／沖銷）
    * ========================================================= */
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 
@@ -1849,6 +2209,7 @@
     if (e.target.id === 'modalBackdrop') closeModal();
   });
 
+  // 切換分頁
   document.querySelectorAll('[data-ptab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const t = btn.dataset.ptab;
@@ -1865,7 +2226,6 @@
       document.querySelectorAll('[data-btab]').forEach((b) => b.classList.toggle('active', b === btn));
       document.getElementById('btab-invoices').style.display = t === 'invoices' ? 'block' : 'none';
       document.getElementById('btab-payments').style.display = t === 'payments' ? 'block' : 'none';
-      document.getElementById('btab-refunds').style.display = t === 'refunds' ? 'block' : 'none';
       renderBillingSection();
     });
   });
@@ -1878,6 +2238,13 @@
   const MOVE_LABEL = { none: '未通知', notified: '已通知搬遷', moving: '搬遷中', not_vacated: '尚未搬離', not_cleared: '店面未清空', left_items: '遺留設備物品', cleared: '已清空' };
   const HAND_LABEL = { none: '未開始', scheduled: '已預約', incomplete: '未完成點交', completed: '已完成點交' };
   const DEP_ST_LABEL = { not_received: '未收取', held: '保管中', disputing: '押金爭議', offsetting: '抵扣結算中', settled: '已結清退還' };
+  const DEP_KIND_LABEL = { receive: '收取押金', offset_rent: '押金抵租', deduct_damage: '扣損修繕', refund: '退還押金' };
+  function computeDepositSummary(depTxns) {
+    const active = depTxns.filter((t) => !t.voided_at);
+    const received = round2(active.filter((t) => t.kind === 'receive').reduce((s, t) => s + Number(t.amount || 0), 0));
+    const used = round2(active.filter((t) => ['offset_rent', 'deduct_damage', 'refund'].includes(t.kind)).reduce((s, t) => s + Number(t.amount || 0), 0));
+    return { received, used, balance: round2(received - used) };
+  }
 
   async function renderPropertiesSection() {
     const [props, tenants, leases, deposits, depTxns] = await Promise.all([
@@ -1886,6 +2253,7 @@
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
 
+    // 店面清單
     const activeProps = props.filter((p) => !p.voided_at);
     document.getElementById('propertiesList').innerHTML = activeProps.length ? activeProps.map((p) => `
       <div class="item-card">
@@ -1903,6 +2271,7 @@
       </div>
     `).join('') : '<div class="empty-box"><strong>開始使用步驟 1／3</strong><br/>先點上方「＋ 新增店面」建立店面資料。</div>';
 
+    // 租客清單
     const activeTenants = tenants.filter((t) => !t.voided_at);
     document.getElementById('tenantsList').innerHTML = activeTenants.length ? activeTenants.map((t) => `
       <div class="item-card">
@@ -1920,6 +2289,7 @@
       </div>
     `).join('') : '<div class="empty-box"><strong>開始使用步驟 2／3</strong><br/>點上方「＋ 新增租客」填寫承租人或公司資料。</div>';
 
+    // 租約與押金清單
     const activeLeases = leases.filter((l) => !l.voided_at);
     document.getElementById('leasesList').innerHTML = activeLeases.length ? activeLeases.map((l) => {
       const p = propMap.get(l.property_id);
@@ -1958,27 +2328,19 @@
     const genInput = document.getElementById('genUntilDate');
     if (genInput && !genInput.value) genInput.value = todayTaipei();
 
-    const [props, tenants, leases, balances, payments, allocs, refunds, docs, blobs] = await Promise.all([
+    const [props, tenants, leases, balances, payments, allocs, refunds] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
-      getInvoiceBalances(null, todayTaipei()), getAll('rent_payments'),
-      getAll('payment_allocations'), getAll('payment_refunds'),
-      getAll('documents'), getAll('document_blobs')
+      getInvoiceBalances(null, todayTaipei()), getAll('rent_payments'), getAll('payment_allocations'), getAll('payment_refunds')
     ]);
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
     const leaseMap = new Map(leases.map((l) => [l.id, l]));
-    const blobMap = new Map(blobs.map((b) => [b.id, b]));
-
-    const totalPrepaid = calcTotalPrepaidBalance(payments, allocs, refunds);
-    const prepaidEl = document.getElementById('billingPrepaidTotal');
-    if (prepaidEl) prepaidEl.textContent = fmtMoney(totalPrepaid);
 
     const invList = balances.sort((a, b) => b.due_date.localeCompare(a.due_date));
     document.getElementById('invoicesList').innerHTML = invList.length ? invList.map((inv) => {
       const l = leaseMap.get(inv.lease_id);
       const p = l ? propMap.get(l.property_id) : null;
       const t = l ? tenantMap.get(l.tenant_id) : null;
-      const leasePrepaid = calcTotalPrepaidBalance(payments, allocs, refunds, inv.lease_id);
       return `
         <div class="item-card">
           <div class="item-head">
@@ -1992,10 +2354,9 @@
             <span>應收金額</span><span>${fmtMoney(inv.amount_due)}</span>
             <span>已繳／已抵</span><span>${fmtMoney(inv.paid)}</span>
             <span>尚欠餘額</span><span style="color:${inv.balance > 0 ? 'var(--bad)' : 'var(--ok)'};">${fmtMoney(inv.balance)}</span>
-            ${leasePrepaid > 0 ? `<span>此租約預收餘額</span><span style="color:var(--ok);">${fmtMoney(leasePrepaid)}</span>` : ''}
           </div>
           <div class="item-actions">
-            ${inv.balance > 0 && inv.status === 'open' ? `<button class="btn sm" onclick="window._openPaymentModal('${inv.lease_id}','${inv.id}',${inv.balance},'${inv.period_month.slice(0,7)}')">登記收款</button>` : ''}
+            ${inv.balance > 0 && inv.status === 'open' ? `<button class="btn sm" onclick="window._openPaymentModal('${inv.lease_id}','${inv.id}',${inv.balance})">登記收款</button>` : ''}
             <button class="btn secondary sm" onclick="window._openAdjustModal('${inv.id}','${inv.period_month.slice(0,7)}')">調整／減免</button>
           </div>
         </div>
@@ -2006,58 +2367,32 @@
     document.getElementById('paymentsList').innerHTML = payList.length ? payList.map((pay) => {
       const l = leaseMap.get(pay.lease_id);
       const p = l ? propMap.get(l.property_id) : null;
-      const calc = calcPaymentPrepaidBalance(pay, allocs, refunds);
-      const rawTotal = round2(Number(pay.cash_amount || 0) + Number(pay.withholding_tax || 0) + Number(pay.nhi_premium || 0));
+      const total = round2(Number(pay.cash_amount) + Number(pay.withholding_tax) + Number(pay.nhi_premium));
+      const credit = computePaymentCredit(pay, allocs, refunds);
+      const unalloc = credit.remaining;
+      const refundedAmt = credit.refunded;
+      const payRefunds = refunds.filter((rf) => rf.payment_id === pay.id && !rf.voided_at && rf.status !== 'void');
       const isVoid = pay.status === 'void' || !!pay.voided_at;
-      const payDocs = docs.filter((d) => !d.voided_at && d.entity_type === 'payment' && d.entity_id === pay.id);
       return `
         <div class="item-card">
           <div class="item-head">
             <div>
-              <div class="item-title">${esc(p ? p.code : '租約')}｜${fmtMoney(rawTotal)}</div>
-              <div class="detail">收款日 ${toROC(pay.paid_on)}｜方式：<strong>${esc(PAY_METHOD_LABEL[pay.method] || pay.method || '匯款')}</strong></div>
-              <div class="detail">現金 ${fmtMoney(pay.cash_amount)} / 扣稅 ${fmtMoney(pay.withholding_tax)} / 健保 ${fmtMoney(pay.nhi_premium)}</div>
-              ${!isVoid ? `<div class="detail">已沖帳 ${fmtMoney(calc.allocated)}｜已退款 ${fmtMoney(calc.refunded)}｜<strong style="color:${calc.prepaid > 0 ? 'var(--ok)' : 'var(--muted)'};">預收餘額 ${fmtMoney(calc.prepaid)}</strong></div>` : ''}
+              <div class="item-title">${esc(p ? p.code : '租約')}｜${fmtMoney(total)}</div>
+              <div class="detail">收款日 ${toROC(pay.paid_on)}｜現金 ${fmtMoney(pay.cash_amount)} / 扣稅 ${fmtMoney(pay.withholding_tax)} / 健保 ${fmtMoney(pay.nhi_premium)}</div>
+              ${!isVoid ? `<div class="detail">已沖帳 ${fmtMoney(credit.allocated)}｜已退款 ${fmtMoney(refundedAmt)}</div>` : ''}
+              ${!isVoid && unalloc > 0 ? `<div class="detail" style="color:var(--ok); font-weight:700;">未分配預收餘額：${fmtMoney(unalloc)}</div>` : ''}
+              ${payRefunds.length ? payRefunds.map((rf) => `<div class="detail" style="color:var(--warn);">退款 ${toROC(rf.refund_date)}｜${fmtMoney(rf.amount)}（${esc(rf.method || 'transfer')}${rf.proof_note ? '｜證明：' + esc(rf.proof_note) : ''}）</div>`).join('') : ''}
               ${isVoid ? `<div class="detail" style="color:var(--bad);">已沖銷原因：${esc(pay.reversal_reason || '未填')}</div>` : ''}
             </div>
             <span class="pill-status ${isVoid ? 'st-void' : 'st-paid'}">${isVoid ? '已沖銷' : '有效'}</span>
           </div>
-          ${payDocs.length ? `<div class="photo-grid">${payDocs.map((d) => {
-            const b = blobMap.get(d.id);
-            const u = b ? URL.createObjectURL(new Blob([b.data], { type: b.mime_type || 'image/jpeg' })) : '';
-            return `<div class="photo-card">${u ? `<img src="${u}" alt="${esc(d.file_name)}" />` : ''}<div class="photo-meta">${esc(d.file_name)}</div></div>`;
-          }).join('')}</div>` : ''}
           <div class="item-actions">
-            ${!isVoid && calc.prepaid > 0 ? `<button class="btn sm" onclick="window._openRefundModal('${pay.id}')">預收款退款</button>` : ''}
+            ${!isVoid && unalloc > 0 ? `<button class="btn secondary sm" onclick="window._openRefundModal('${pay.id}')">退還預收款</button>` : ''}
             ${!isVoid ? `<button class="btn danger sm" onclick="window._voidPayment('${pay.id}')">沖銷此筆收款</button>` : ''}
           </div>
         </div>
       `;
-    }).join('') : '<div class="empty-box"><strong>尚無收款紀錄</strong></div>';
-
-    const refList = refunds.filter((r) => !r.voided_at).sort((a, b) => (b.refund_date || '').localeCompare(a.refund_date || ''));
-    document.getElementById('refundsList').innerHTML = refList.length ? refList.map((rf) => {
-      const l = leaseMap.get(rf.lease_id);
-      const p = l ? propMap.get(l.property_id) : null;
-      const rfDocs = docs.filter((d) => !d.voided_at && d.entity_type === 'payment_refund' && d.entity_id === rf.id);
-      return `
-        <div class="item-card">
-          <div class="item-head">
-            <div>
-              <div class="item-title">${esc(p ? p.code : '租約')}｜退款 ${fmtMoney(rf.amount)}</div>
-              <div class="detail">退款日 ${toROC(rf.refund_date)}｜方式：${esc(PAY_METHOD_LABEL[rf.method] || rf.method || '匯款')}</div>
-              ${rf.note ? `<div class="detail">說明：${esc(rf.note)}</div>` : ''}
-            </div>
-            <span class="pill-status st-partial">已退款</span>
-          </div>
-          ${rfDocs.length ? `<div class="photo-grid">${rfDocs.map((d) => {
-            const b = blobMap.get(d.id);
-            const u = b ? URL.createObjectURL(new Blob([b.data], { type: b.mime_type || 'image/jpeg' })) : '';
-            return `<div class="photo-card">${u ? `<img src="${u}" alt="${esc(d.file_name)}" />` : ''}<div class="photo-meta">${esc(d.file_name)}</div></div>`;
-          }).join('')}</div>` : ''}
-        </div>
-      `;
-    }).join('') : '<div class="empty-box"><strong>尚無預收退款紀錄</strong><br/>有預收餘額的收款可於「收款與沖銷」點擊「預收款退款」。</div>';
+    }).join('') : '<div class="empty-box"><strong>尚無收款紀錄</strong><br/>步驟 1：切換到「租金帳單」或點右下「＋」 → 步驟 2：選擇租約並確認入帳。</div>';
   }
 
   // 店面新增／編輯
@@ -2145,31 +2480,43 @@
   window._editTenant = async (id) => openTenantModal(await getById('tenants', id));
   document.getElementById('btnNewTenant').addEventListener('click', () => openTenantModal(null));
 
-  // 租約新增／編輯
+  // 租約新增／編輯（v6.0.10 支援更正租期、修改約定押金）
   async function openLeaseModal(existing = null) {
-    const [props, tenants, allDeps] = await Promise.all([getAll('properties'), getAll('tenants'), getAll('deposits')]);
+    const [props, tenants, allDeps, allInvs, allPays] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('deposits'),
+      getAll('rent_invoices'), getAll('rent_payments')
+    ]);
     const depRec = existing ? allDeps.find((d) => d.lease_id === existing.id) : null;
+    const hasLinkedFinance = existing
+      ? (allInvs.some((i) => i.lease_id === existing.id && !i.voided_at && i.status !== 'void') ||
+         allPays.some((p) => p.lease_id === existing.id && !p.voided_at && p.status !== 'void'))
+      : false;
     const activeProps = props.filter((p) => !p.voided_at);
     const activeTenants = tenants.filter((t) => !t.voided_at);
     if (!existing && (!activeProps.length || !activeTenants.length)) {
       return alert('請先新增至少一筆「店面」與「租客」。');
     }
     openModal(existing ? '編輯租約' : '新增租約（自動建押金）', `
+      ${existing && hasLinkedFinance
+        ? '<div class="detail" style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:var(--warn-bg); color:var(--warn); font-weight:600;">此租約已有帳單或收款紀錄：店面與租客已鎖定。若需調整起租日或到期日，可直接透過下方「更正租期」修改（需填原因並再確認）。</div>'
+        : ''}
       <div class="field"><label>店面</label>
-        <select id="fLeaseProp" ${existing ? 'disabled' : ''}>
+        <select id="fLeaseProp" ${existing && hasLinkedFinance ? 'disabled' : ''}>
           ${activeProps.map((p) => `<option value="${p.id}" ${existing?.property_id === p.id ? 'selected' : ''}>${esc(p.code)} ${esc(p.name)}</option>`).join('')}
         </select>
       </div>
       <div class="field"><label>租客</label>
-        <select id="fLeaseTen" ${existing ? 'disabled' : ''}>
+        <select id="fLeaseTen" ${existing && hasLinkedFinance ? 'disabled' : ''}>
           ${activeTenants.map((t) => `<option value="${t.id}" ${existing?.tenant_id === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
         </select>
       </div>
       <div class="grid-2">
-        <div class="field"><label>起租日</label><input id="fLeaseStart" type="date" value="${esc(existing?.start_date || todayTaipei())}" ${existing ? 'disabled' : ''} /></div>
-        <div class="field"><label>到期日</label><input id="fLeaseEnd" type="date" value="${esc(existing?.end_date || addMonthsKeepDay(todayTaipei(), 12))}" /></div>
+        <div class="field"><label>${existing ? '起租日（更正租期）' : '起租日'}</label><input id="fLeaseStart" type="date" value="${esc(existing?.start_date || todayTaipei())}" /></div>
+        <div class="field"><label>${existing ? '到期日（更正租期）' : '到期日'}</label><input id="fLeaseEnd" type="date" value="${esc(existing?.end_date || addMonthsKeepDay(todayTaipei(), 12))}" /></div>
       </div>
       <div class="field"><label>起帳日（起帳日以前不產生帳單、不提醒）</label><input id="fLeaseBillingFrom" type="date" value="${esc(existing?.billing_from || existing?.start_date || todayTaipei())}" /></div>
+      ${existing ? `
+      <div class="field"><label>更正原因（修改起租日、到期日或約定押金時填寫）</label><input id="fLeaseReason" placeholder="例：合約誤植更正、雙方協議調整租期或押金" /></div>` : ''}
       <div class="grid-2">
         <div class="field"><label>每月繳租日（1-31）</label><input id="fLeaseDay" type="number" min="1" max="31" value="${esc(existing?.billing_day || 5)}" /></div>
         <div class="field"><label>1. 租約狀態</label>
@@ -2204,41 +2551,160 @@
           </select>
         </div>
       </div>
-      ${existing ? '' : `
+      ${existing ? (depRec ? `
+      <div class="field"><label>約定押金（只改約定金額，不動實收／扣抵／退款與帳單）</label><input id="fLeaseDepAgreed" type="number" value="${esc(depRec.agreed_amount ?? 0)}" /></div>` : '') : `
       <div class="grid-2">
         <div class="field"><label>月租金</label><input id="fLeaseRent" type="number" value="35000" /></div>
         <div class="field"><label>約定押金</label><input id="fLeaseDep" type="number" value="70000" /></div>
       </div>`}
       <button id="btnSaveLease" class="btn">儲存租約</button>
+      ${existing ? '<button id="btnDeleteLease" class="btn danger" style="margin-top:10px;">刪除租約</button>' : ''}
     `);
     document.getElementById('btnSaveLease').onclick = async () => {
       try {
         if (existing) {
-          const bf = document.getElementById('fLeaseBillingFrom').value || existing.start_date;
+          const nextProp = hasLinkedFinance ? existing.property_id : document.getElementById('fLeaseProp').value;
+          const nextTen = hasLinkedFinance ? existing.tenant_id : document.getElementById('fLeaseTen').value;
+          const nextStart = document.getElementById('fLeaseStart').value;
+          const nextEnd = document.getElementById('fLeaseEnd').value;
+          const bf = document.getElementById('fLeaseBillingFrom').value || nextStart;
+          const nextStatus = document.getElementById('fLeaseStatus').value;
+          const reasonInput = (document.getElementById('fLeaseReason')?.value || '').trim();
+          const depAgreedEl = document.getElementById('fLeaseDepAgreed');
+          const nextAgreed = depAgreedEl ? round2(Number(depAgreedEl.value || 0)) : (depRec ? round2(depRec.agreed_amount || 0) : 0);
+
+          if (!nextStart || !nextEnd) throw new Error('請填寫起租日與到期日。');
+          if (nextEnd < nextStart) throw new Error('到期日不可早於起租日。');
+
+          const activeStatuses = ['active', 'terminating', 'ended'];
+          if (activeStatuses.includes(nextStatus)) {
+            const otherLeases = (await getAll('leases')).filter((l) => l.id !== existing.id && l.property_id === nextProp && !l.voided_at && activeStatuses.includes(l.status));
+            for (const l of otherLeases) {
+              const lEnd = l.actual_end_date || l.end_date;
+              if (dateRangesOverlap(nextStart, nextEnd, l.start_date, lEnd)) {
+                throw new Error(`租期重疊：與既有租約（${toROC(l.start_date)} ～ ${toROC(lEnd)}）期間衝突，請調整起訖日期。`);
+              }
+            }
+          }
+
+          const termChanged = (nextStart !== existing.start_date || nextEnd !== existing.end_date);
+          const depAgreedChanged = Boolean(depRec && depAgreedEl && nextAgreed !== round2(depRec.agreed_amount || 0));
+
+          if (depAgreedChanged && nextAgreed < 0) throw new Error('約定押金不可為負數。');
+
+          let invoicesToRemove = [];
+          let monthsToAdd = [];
+
+          if (termChanged || bf !== (existing.billing_from || existing.start_date)) {
+            if (termChanged && !reasonInput) {
+              throw new Error('更正起租日或到期日時，請先填寫「更正原因」。');
+            }
+            const today = todayTaipei();
+            const capEnd = existing.billing_end_date && existing.billing_end_date < nextEnd ? existing.billing_end_date : nextEnd;
+            const limit = capEnd < today ? capEnd : today;
+            const newValidMonths = new Set();
+            const leaseTerms = (await getAll('lease_rent_terms')).filter((t) => t.lease_id === existing.id && !t.voided_at).sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+            for (let k = 0; k < 600; k++) {
+              const ps = addMonthsKeepDay(nextStart, k);
+              if (ps > limit) break;
+              if (ps < bf) continue;
+              const pm = firstOfMonth(ps);
+              if (leaseTerms.some((t) => t.effective_from <= ps)) {
+                newValidMonths.add(pm);
+              }
+            }
+            const curBalances = (await getInvoiceBalances(existing.id, today)).filter((b) => !b.voided_at && b.status !== 'void');
+            const paidConflicts = [];
+            for (const inv of curBalances) {
+              if (!newValidMonths.has(inv.period_month)) {
+                if (Number(inv.paid || 0) > 0) {
+                  paidConflicts.push(`${inv.period_month.slice(0, 7)}（已收／已抵 ${fmtMoney(inv.paid)}）`);
+                } else {
+                  invoicesToRemove.push(inv);
+                }
+              }
+            }
+            if (paidConflicts.length > 0) {
+              throw new Error(`無法更正租期，以下已收款（含部分收款或抵租）的帳單與新租期衝突：\n${paidConflicts.join('、')}\n\n請先調整租期範圍，或確認帳務紀錄。`);
+            }
+            const remainMonths = new Set(curBalances.filter((b) => !invoicesToRemove.some((r) => r.id === b.id)).map((b) => b.period_month));
+            for (const pm of newValidMonths) {
+              if (!remainMonths.has(pm)) monthsToAdd.push(pm.slice(0, 7));
+            }
+            const remList = invoicesToRemove.map((r) => r.period_month.slice(0, 7));
+            const confirmMsg = [
+              `確定要更正租期嗎？`,
+              `原租期：${toROC(existing.start_date)} ～ ${toROC(existing.end_date)}`,
+              `新租期：${toROC(nextStart)} ～ ${toROC(nextEnd)}`,
+              `更正原因：${reasonInput || '調整起帳日'}`,
+              `將會新增的帳單月份：${monthsToAdd.length ? monthsToAdd.join('、') : '無'}`,
+              `將會取消（移除未收款）的帳單月份：${remList.length ? remList.join('、') : '無'}`
+            ].join('\n');
+            if (!confirm(confirmMsg)) return;
+          }
+
+          if (depAgreedChanged) {
+            const depConfirmMsg = [
+              `確定要修改約定押金嗎？`,
+              `原約定押金：${fmtMoney(depRec.agreed_amount)}`,
+              `新約定押金：${fmtMoney(nextAgreed)}`,
+              `原因：${reasonInput || '未填寫'}`,
+              `（僅修改約定金額，不會更動實收、扣抵、退款紀錄與租金帳單）`
+            ].join('\n');
+            if (!confirm(depConfirmMsg)) return;
+          }
+
+          if (invoicesToRemove.length > 0) {
+            const db = await openDB(DB_NAME);
+            const ts = nowIso();
+            const tx = db.transaction(['rent_invoices', 'audit_logs'], 'readwrite');
+            for (const inv of invoicesToRemove) {
+              tx.objectStore('rent_invoices').delete(inv.id);
+              tx.objectStore('audit_logs').put({
+                id: uuid(), table_name: 'rent_invoices', record_id: inv.id, action: 'DELETE',
+                old_data: inv, new_data: null, reason: reasonInput || '更正租期移除未收款帳單', created_at: ts
+              });
+            }
+            await txDone(tx);
+          }
+
           await putWithAudit('leases', {
             ...existing,
-            end_date: document.getElementById('fLeaseEnd').value,
+            property_id: nextProp,
+            tenant_id: nextTen,
+            start_date: nextStart,
+            end_date: nextEnd,
             billing_from: bf,
             billing_day: Number(document.getElementById('fLeaseDay').value),
-            status: document.getElementById('fLeaseStatus').value,
+            status: nextStatus,
             possession_status: document.getElementById('fLeasePoss').value,
             moveout_status: document.getElementById('fLeaseMove').value,
-            handover_status: document.getElementById('fLeaseHand').value
+            handover_status: document.getElementById('fLeaseHand').value,
+            ...(termChanged ? { term_correction_reason: reasonInput, term_corrected_at: nowIso() } : {})
           }, 'UPDATE', existing);
+
           if (depRec) {
-            await putWithAudit('deposits', {
-              ...depRec,
-              settlement_status: document.getElementById('fLeaseDepStatus').value
-            }, 'UPDATE', depRec);
+            const nextDepStatus = document.getElementById('fLeaseDepStatus').value;
+            if (depAgreedChanged || nextDepStatus !== depRec.settlement_status) {
+              await putWithAudit('deposits', {
+                ...depRec,
+                agreed_amount: nextAgreed,
+                settlement_status: nextDepStatus,
+                ...(depAgreedChanged ? { agreed_change_reason: reasonInput || '修改約定押金', agreed_changed_at: nowIso() } : {})
+              }, 'UPDATE', depRec);
+            }
           }
         } else {
           const sd = document.getElementById('fLeaseStart').value;
+          const ed = document.getElementById('fLeaseEnd').value;
+          if (!sd || !ed) throw new Error('請填寫起租日與到期日。');
+          if (ed < sd) throw new Error('到期日不可早於起租日。');
           const bf = document.getElementById('fLeaseBillingFrom').value || sd;
           await createLease({
             property_id: document.getElementById('fLeaseProp').value,
             tenant_id: document.getElementById('fLeaseTen').value,
             start_date: sd,
-            end_date: document.getElementById('fLeaseEnd').value,
+            end_date: ed,
             billing_from: bf,
             billing_day: Number(document.getElementById('fLeaseDay').value),
             monthly_rent: Number(document.getElementById('fLeaseRent').value),
@@ -2250,28 +2716,128 @@
         closeModal(); await renderPropertiesSection(); await renderBillingSection(); await refreshStats();
       } catch (e) { alert('儲存失敗：' + e.message); }
     };
+    const btnDelLease = document.getElementById('btnDeleteLease');
+    if (btnDelLease && existing) {
+      btnDelLease.onclick = async () => {
+        try {
+          const [payments, deposits, depTxns, invoices] = await Promise.all([
+            getAll('rent_payments'),
+            getAll('deposits'),
+            getAll('deposit_transactions'),
+            getAll('rent_invoices')
+          ]);
+          const leasePayments = payments.filter((p) => p.lease_id === existing.id);
+          const depIds = new Set(deposits.filter((d) => d.lease_id === existing.id).map((d) => d.id));
+          const leaseDepTxns = depTxns.filter((t) => depIds.has(t.deposit_id));
+          if (leasePayments.length > 0 || leaseDepTxns.length > 0) {
+            const reasons = [];
+            if (leasePayments.length > 0) reasons.push(`收款紀錄 ${leasePayments.length} 筆`);
+            if (leaseDepTxns.length > 0) reasons.push(`押金異動紀錄 ${leaseDepTxns.length} 筆`);
+            alert(`無法刪除此租約！\n原因：已有${reasons.join('、')}。\n\n為保留帳務與稽核完整性，請改將租約狀態設為「已結束」。`);
+            return;
+          }
+          const unpaidInvs = invoices.filter((i) => i.lease_id === existing.id);
+          const msg = unpaidInvs.length > 0
+            ? `確定要刪除此租約嗎？\n\n此租約沒有任何收款或押金紀錄，刪除時會一併刪除 ${unpaidInvs.length} 筆尚未收款的帳單，且無法復原。`
+            : '確定要刪除此租約嗎？\n\n此租約沒有任何收款或押金紀錄，刪除後無法復原。';
+          if (!confirm(msg)) return;
+          const res = await deleteLease(existing.id);
+          closeModal();
+          await renderPropertiesSection();
+          await renderBillingSection();
+          await refreshStats();
+          alert(`已刪除租約${res.deletedInvoices > 0 ? `，並一併刪除 ${res.deletedInvoices} 筆尚未收款的帳單` : ''}。`);
+        } catch (e) {
+          alert('刪除失敗：' + (e && e.message ? e.message : String(e)));
+        }
+      };
+    }
   }
   window._editLease = async (id) => openLeaseModal(await getById('leases', id));
   document.getElementById('btnNewLease').addEventListener('click', () => openLeaseModal(null));
 
-  // 押金明細與新增異動
+  // 押金明細與異動（v6.0.10 中文名稱、日期與備註、作廢與餘額檢核、超收提醒）
+  window._voidDepositTxn = async (txnId, depId, leaseId) => {
+    try {
+      const [dep, allTxns] = await Promise.all([
+        getById('deposits', depId),
+        getAll('deposit_transactions')
+      ]);
+      const depTxns = allTxns.filter((t) => t.deposit_id === depId);
+      const target = depTxns.find((t) => t.id === txnId);
+      if (!target || target.voided_at) return alert('找不到有效的押金異動紀錄。');
+
+      const kindLabel = DEP_KIND_LABEL[target.kind] || target.kind;
+      const reason = prompt(`請輸入作廢原因（${kindLabel} ${fmtMoney(target.amount)}）：`);
+      if (reason === null) return;
+      if (!reason.trim()) return alert('作廢原因必填。');
+
+      const afterTxns = depTxns.filter((t) => t.id !== txnId && !t.voided_at);
+      const afterSum = computeDepositSummary(afterTxns);
+      if (afterSum.balance < 0) {
+        alert(`無法作廢！\n作廢此筆「${kindLabel} ${fmtMoney(target.amount)}」後，押金餘額將變為負數（${fmtMoney(afterSum.balance)}）。\n請先作廢後續的抵租、扣損或退款紀錄。`);
+        return;
+      }
+
+      const confirmMsg = [
+        `確定要作廢這筆押金紀錄嗎？`,
+        `項目：${kindLabel} ${fmtMoney(target.amount)}`,
+        `日期：${toROC(target.txn_date || (target.created_at || '').slice(0, 10))}`,
+        `作廢原因：${reason.trim()}`,
+        target.kind === 'offset_rent' && target.invoice_id ? '（對應帳單將自動恢復為未抵扣狀態）' : '',
+        `作廢後押金餘額：${fmtMoney(afterSum.balance)}`
+      ].filter(Boolean).join('\n');
+      if (!confirm(confirmMsg)) return;
+
+      await putWithAudit('deposit_transactions', {
+        ...target,
+        voided_at: nowIso(),
+        void_reason: reason.trim()
+      }, 'VOID', target);
+
+      if (dep) {
+        let nextSt = dep.settlement_status;
+        if (afterSum.received === 0 && afterSum.used === 0) nextSt = 'not_received';
+        else if (afterSum.balance === 0 && afterSum.used > 0) nextSt = 'settled';
+        else if (afterSum.balance > 0) nextSt = 'held';
+        if (nextSt !== dep.settlement_status) {
+          await putWithAudit('deposits', { ...dep, settlement_status: nextSt }, 'UPDATE', dep);
+        }
+      }
+
+      await window._manageDeposit(depId, leaseId);
+      await renderPropertiesSection();
+      await renderBillingSection();
+      await refreshStats();
+    } catch (e) {
+      alert('作廢失敗：' + (e && e.message ? e.message : String(e)));
+    }
+  };
+
   window._manageDeposit = async (depId, leaseId) => {
     const [dep, txns, invs] = await Promise.all([
       getById('deposits', depId),
       getAll('deposit_transactions'),
       getInvoiceBalances(leaseId, todayTaipei())
     ]);
-    const list = txns.filter((t) => t.deposit_id === depId && !t.voided_at);
+    const list = txns.filter((t) => t.deposit_id === depId).sort((a, b) => (b.txn_date || b.created_at || '').localeCompare(a.txn_date || a.created_at || ''));
+    const sum = computeDepositSummary(list);
     const openInvs = invs.filter((i) => i.balance > 0 && i.status === 'open');
     openModal('押金明細與異動', `
-      <div class="detail" style="margin-bottom:10px;">約定押金：<strong>${fmtMoney(dep.agreed_amount)}</strong></div>
-      <div class="field"><label>異動類型</label>
-        <select id="fDepKind">
-          <option value="receive">收取押金</option>
-          <option value="offset_rent">押金抵租</option>
-          <option value="deduct_damage">扣損修繕</option>
-          <option value="refund">退還押金</option>
-        </select>
+      <div class="detail" style="margin-bottom:10px;">
+        約定押金：<strong>${fmtMoney(dep.agreed_amount)}</strong>｜實收：<strong>${fmtMoney(sum.received)}</strong><br/>
+        已扣／抵租／退：<strong>${fmtMoney(sum.used)}</strong>｜目前餘額：<strong style="color:${sum.balance < 0 ? 'var(--bad)' : 'var(--ok)'};">${fmtMoney(sum.balance)}</strong>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>異動類型</label>
+          <select id="fDepKind">
+            <option value="receive">收取押金</option>
+            <option value="offset_rent">押金抵租</option>
+            <option value="deduct_damage">扣損修繕</option>
+            <option value="refund">退還押金</option>
+          </select>
+        </div>
+        <div class="field"><label>日期</label><input id="fDepDate" type="date" value="${todayTaipei()}" /></div>
       </div>
       <div class="field"><label>金額</label><input id="fDepAmt" type="number" placeholder="輸入金額" /></div>
       <div class="field"><label>抵租帳單（僅押金抵租選用）</label>
@@ -2280,26 +2846,50 @@
       <div class="field"><label>備註</label><input id="fDepNote" /></div>
       <button id="btnAddDepTxn" class="btn">新增押金異動</button>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
-      ${list.length ? list.map((t) => `<div class="row"><div><strong>${esc(t.kind)}</strong><div class="detail">${esc(t.note || '')}</div></div><span>${fmtMoney(t.amount)}</span></div>`).join('') : '<div class="detail">尚無異動紀錄</div>'}
+      ${list.length ? list.map((t) => {
+        const isVoid = Boolean(t.voided_at);
+        const label = DEP_KIND_LABEL[t.kind] || t.kind;
+        const dtStr = toROC(t.txn_date || (t.created_at || '').slice(0, 10));
+        return `<div class="row" style="align-items:center; ${isVoid ? 'opacity:0.65;' : ''}">
+          <div>
+            <div><strong>${esc(label)}</strong> ${isVoid ? '<span class="pill-status st-void" style="font-size:12px; padding:2px 8px;">已作廢</span>' : ''}</div>
+            <div class="detail">日期：${esc(dtStr)}${t.note ? `｜備註：${esc(t.note)}` : ''}</div>
+            ${isVoid ? `<div class="detail" style="color:var(--bad);">作廢原因：${esc(t.void_reason || '未填')}（${toROC((t.voided_at || '').slice(0, 10))}）</div>` : ''}
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <div style="font-weight:700; ${isVoid ? 'text-decoration:line-through; color:var(--muted);' : ''}">${fmtMoney(t.amount)}</div>
+            ${!isVoid ? `<button class="btn danger sm" style="min-height:36px; padding:4px 10px; font-size:14px; margin-top:4px;" onclick="window._voidDepositTxn('${t.id}','${depId}','${leaseId}')">作廢</button>` : ''}
+          </div>
+        </div>`;
+      }).join('') : '<div class="detail">尚無異動紀錄</div>'}
     `);
     document.getElementById('btnAddDepTxn').onclick = async () => {
       try {
-        const amt = Number(document.getElementById('fDepAmt').value);
+        const kind = document.getElementById('fDepKind').value;
+        const amt = round2(Number(document.getElementById('fDepAmt').value));
+        const txnDate = document.getElementById('fDepDate').value || todayTaipei();
         if (!amt || amt <= 0) throw new Error('請輸入大於 0 的金額');
+        if (kind === 'receive' && round2(sum.received + amt) > round2(Number(dep.agreed_amount || 0))) {
+          const ok = confirm(`提醒：實收押金將超過約定押金！\n\n約定押金：${fmtMoney(dep.agreed_amount)}\n目前實收：${fmtMoney(sum.received)}\n本次新增：${fmtMoney(amt)}\n合計實收：${fmtMoney(round2(sum.received + amt))}\n\n確定要繼續儲存嗎？`);
+          if (!ok) return;
+        }
         await putWithAudit('deposit_transactions', {
           deposit_id: depId,
           invoice_id: document.getElementById('fDepInv').value || null,
-          kind: document.getElementById('fDepKind').value,
-          amount: round2(amt),
+          kind,
+          txn_date: txnDate,
+          amount: amt,
           note: document.getElementById('fDepNote').value.trim()
         }, 'INSERT');
         await window._manageDeposit(depId, leaseId);
         await renderPropertiesSection();
         await renderBillingSection();
+        await refreshStats();
       } catch (e) { alert('新增失敗：' + e.message); }
     };
   };
 
+  // 帳單產生與收款
   document.getElementById('btnGenInvoices').addEventListener('click', async () => {
     try {
       const until = document.getElementById('genUntilDate').value || todayTaipei();
@@ -2349,113 +2939,34 @@
           ${activeLeases.map((l) => `<option value="${l.id}" ${l.id === leaseId ? 'selected' : ''}>${esc(propMap.get(l.property_id)?.code || '')} - ${esc(tenantMap.get(l.tenant_id)?.name || '')}</option>`).join('')}
         </select>
       </div>
-      <div class="grid-2">
-        <div class="field"><label>收款日期</label><input id="fPayDate" type="date" value="${todayTaipei()}" /></div>
-        <div class="field"><label>收款方式</label>
-          <select id="fPayMethod">
-            <option value="transfer">匯款</option>
-            <option value="cash">現金</option>
-            <option value="check">支票</option>
-            <option value="other">其他</option>
-          </select>
-        </div>
-      </div>
-      <div class="field"><label>實收金額</label><input id="fPayCash" type="number" value="${defaultAmt}" /></div>
+      <div class="field"><label>收款日期</label><input id="fPayDate" type="date" value="${todayTaipei()}" /></div>
+      <div class="field"><label>實收現金／匯款金額</label><input id="fPayCash" type="number" value="${defaultAmt}" /></div>
       <div class="grid-2">
         <div class="field"><label>代扣稅額</label><input id="fPayTax" type="number" value="0" /></div>
         <div class="field"><label>二代健保</label><input id="fPayNhi" type="number" value="0" /></div>
       </div>
-      <div class="field"><label>備註／帳號後五碼（選填）</label><input id="fPayRef" placeholder="例：帳號後五碼 12345" /></div>
-      <div class="field"><label>匯款證明（拍照或上傳，納入 ZIP 備份）</label><input id="fPayProof" type="file" accept="image/*" capture="environment" /></div>
       <button id="btnSavePay" class="btn">確認入帳</button>
     `);
     document.getElementById('btnSavePay').onclick = async () => {
       try {
         const selectedLeaseId = document.getElementById('fPayLease').value;
         if (!selectedLeaseId) throw new Error('請先選擇租約');
-        const pay = await recordPayment({
+        await recordPayment({
           lease_id: selectedLeaseId,
           paid_on: document.getElementById('fPayDate').value,
-          method: document.getElementById('fPayMethod').value,
           cash_amount: Number(document.getElementById('fPayCash').value) || 0,
           withholding_tax: Number(document.getElementById('fPayTax').value) || 0,
           nhi_premium: Number(document.getElementById('fPayNhi').value) || 0,
-          reference_no: document.getElementById('fPayRef').value.trim(),
           preferred_invoice_id: preferredInvId || null,
           client_request_id: 'pay-' + uuid()
         });
-        const proofInput = document.getElementById('fPayProof');
-        if (proofInput && proofInput.files && proofInput.files[0]) {
-          const file = proofInput.files[0];
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          await saveDocumentWithBlob({
-            entity_type: 'payment', entity_id: pay.id, category: 'proof',
-            file_name: file.name || `pay_${Date.now()}.jpg`,
-            mime_type: file.type || 'image/jpeg', bytes
-          });
-        }
         closeModal(); await renderBillingSection(); await renderCalendarSection(); await refreshStats();
       } catch (e) { alert('入帳失敗：' + e.message); }
     };
   };
   document.getElementById('btnNewPayment').addEventListener('click', () => window._openPaymentModal());
 
-  // 預收款退款彈窗
-  window._openRefundModal = async (paymentId) => {
-    const [pay, allocs, refunds] = await Promise.all([
-      getById('rent_payments', paymentId),
-      getAll('payment_allocations'),
-      getAll('payment_refunds')
-    ]);
-    const calc = calcPaymentPrepaidBalance(pay, allocs, refunds);
-    if (calc.prepaid <= 0) return alert('此筆收款目前沒有可退的預收餘額。');
-    openModal('預收款退款', `
-      <div class="kv" style="margin-bottom:12px;">
-        <span>原收款總額</span><span>${fmtMoney(calc.total)}</span>
-        <span>已沖帳金額</span><span>${fmtMoney(calc.allocated)}</span>
-        <span>已退款金額</span><span>${fmtMoney(calc.refunded)}</span>
-        <span>可退預收餘額</span><span style="color:var(--ok);">${fmtMoney(calc.prepaid)}</span>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label>退款日期</label><input id="fRfDate" type="date" value="${todayTaipei()}" /></div>
-        <div class="field"><label>退款方式</label>
-          <select id="fRfMethod">
-            <option value="transfer">匯款</option>
-            <option value="cash">現金</option>
-            <option value="check">支票</option>
-            <option value="other">其他</option>
-          </select>
-        </div>
-      </div>
-      <div class="field"><label>退款金額（上限 ${fmtMoney(calc.prepaid)}）</label><input id="fRfAmt" type="number" value="${calc.prepaid}" /></div>
-      <div class="field"><label>說明／備註</label><input id="fRfNote" placeholder="例：退還溢繳租金" /></div>
-      <div class="field"><label>退款證明（拍照或上傳）</label><input id="fRfProof" type="file" accept="image/*" capture="environment" /></div>
-      <button id="btnSaveRf" class="btn">確認退款</button>
-    `);
-    document.getElementById('btnSaveRf').onclick = async () => {
-      try {
-        const rf = await recordPaymentRefund({
-          payment_id: paymentId,
-          refund_date: document.getElementById('fRfDate').value,
-          method: document.getElementById('fRfMethod').value,
-          amount: Number(document.getElementById('fRfAmt').value),
-          note: document.getElementById('fRfNote').value.trim()
-        });
-        const proofInput = document.getElementById('fRfProof');
-        if (proofInput && proofInput.files && proofInput.files[0]) {
-          const file = proofInput.files[0];
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          await saveDocumentWithBlob({
-            entity_type: 'payment_refund', entity_id: rf.id, category: 'proof',
-            file_name: file.name || `refund_${Date.now()}.jpg`,
-            mime_type: file.type || 'image/jpeg', bytes
-          });
-        }
-        closeModal(); await renderBillingSection(); await refreshStats();
-      } catch (e) { alert('退款失敗：' + e.message); }
-    };
-  };
-
+  // 帳單調整／減免
   window._openAdjustModal = async (invoiceId, label) => {
     openModal(`調整帳單（${label}）`, `
       <div class="field"><label>調整金額（減免請填負數，例如 -2000）</label><input id="fAdjAmt" type="number" /></div>
@@ -2477,26 +2988,81 @@
     };
   };
 
+  // 預收款退款彈窗（獨立寫入 payment_refunds，不改動原收款與帳單已抵金額）
+  window._openRefundModal = async (payId) => {
+    const [pay, allocs, refunds] = await Promise.all([
+      getById('rent_payments', payId),
+      getAll('payment_allocations'),
+      getAll('payment_refunds')
+    ]);
+    if (!pay || pay.voided_at || pay.status !== 'confirmed') return alert('此筆收款無效或已沖銷，無法退款。');
+    const credit = computePaymentCredit(pay, allocs, refunds);
+    if (credit.remaining <= 0) return alert('此筆收款目前沒有可退的預收餘額。');
+    openModal('退還預收款（獨立紀錄）', `
+      <div class="card" style="padding:10px 12px; margin-bottom:12px; background:var(--ok-bg); color:var(--ok); font-size:15px;">
+        有效收款 ${fmtMoney(credit.total)} − 已沖帳 ${fmtMoney(credit.allocated)} − 已退款 ${fmtMoney(credit.refunded)}<br/>
+        <strong>可退預收餘額：${fmtMoney(credit.remaining)}</strong>
+      </div>
+      <div class="field"><label>退款日期</label><input id="fRfDate" type="date" value="${todayTaipei()}" /></div>
+      <div class="field"><label>退款金額（必須 &gt; 0 且 ≤ ${fmtMoney(credit.remaining)}）</label><input id="fRfAmt" type="number" step="1" min="1" max="${credit.remaining}" value="${credit.remaining}" /></div>
+      <div class="field"><label>退款方式</label>
+        <select id="fRfMethod">
+          <option value="transfer">匯款</option>
+          <option value="cash">現金</option>
+          <option value="other">其他</option>
+        </select>
+      </div>
+      <div class="field"><label>退款證明／匯款後五碼（選填）</label><input id="fRfProof" placeholder="例：帳號末五碼 12345 或簽收單號" /></div>
+      <div class="field"><label>備註（選填）</label><input id="fRfMemo" /></div>
+      <button id="btnSaveRefund" class="btn">確認退款</button>
+    `);
+    document.getElementById('btnSaveRefund').onclick = async () => {
+      try {
+        await refundPayment({
+          payment_id: payId,
+          refund_date: document.getElementById('fRfDate').value || todayTaipei(),
+          amount: Number(document.getElementById('fRfAmt').value),
+          method: document.getElementById('fRfMethod').value,
+          proof_note: document.getElementById('fRfProof').value,
+          memo: document.getElementById('fRfMemo').value
+        });
+        closeModal();
+        await renderBillingSection();
+        await refreshStats();
+      } catch (e) {
+        alert('退款失敗：' + e.message);
+      }
+    };
+  };
+
+  // 收款沖銷（保留稽核軌跡，不直接刪除；若有預收退款則阻擋）
   window._voidPayment = async (payId) => {
+    const refunds = await getAll('payment_refunds');
+    const activeRefunds = refunds.filter((rf) => rf.payment_id === payId && !rf.voided_at && rf.status !== 'void');
+    if (activeRefunds.length > 0) {
+      const sumRf = round2(activeRefunds.reduce((s, rf) => s + Number(rf.amount || 0), 0));
+      alert(`無法沖銷：此筆收款的預收款已有退款紀錄（共 ${activeRefunds.length} 筆，合計 ${fmtMoney(sumRf)}）。為確保帳務一致，已阻擋沖銷。`);
+      return;
+    }
     const reason = prompt('請輸入沖銷原因（沖銷會保留原紀錄並還原帳單餘額）：');
     if (reason === null) return;
     if (!reason.trim()) return alert('沖銷原因必填');
-    try {
-      await voidPaymentSafe(payId, reason);
-      await renderBillingSection(); await refreshStats();
-    } catch (e) { alert('無法沖銷：' + e.message); }
+    const p = await getById('rent_payments', payId);
+    await putWithAudit('rent_payments', { ...p, status: 'void', reversal_reason: reason.trim() }, 'VOID', p);
+    await renderBillingSection(); await refreshStats();
   };
 
+
   /* =========================================================
-   * 行事曆 / 催繳紀錄 / 事件 / 拍照存證
+   * 步驟 5：事件時間軸、案件、拍照存證、行事曆提醒、待辦
    * ========================================================= */
   document.querySelectorAll('[data-ctab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const t = btn.dataset.ctab;
       document.querySelectorAll('[data-ctab]').forEach((b) => b.classList.toggle('active', b === btn));
       document.getElementById('ctab-reminders').style.display = t === 'reminders' ? 'block' : 'none';
-      document.getElementById('ctab-collections').style.display = t === 'collections' ? 'block' : 'none';
       document.getElementById('ctab-events').style.display = t === 'events' ? 'block' : 'none';
+      document.getElementById('ctab-cases').style.display = t === 'cases' ? 'block' : 'none';
       document.getElementById('ctab-photos').style.display = t === 'photos' ? 'block' : 'none';
       renderCalendarSection();
     });
@@ -2508,17 +3074,16 @@
 
   async function renderCalendarSection() {
     const today = todayTaipei();
-    const [props, tenants, leases, balances, collections, events, cases, tasks, docs, blobs] = await Promise.all([
+    const [props, tenants, leases, balances, events, cases, tasks, docs, blobs] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
-      getInvoiceBalances(null, today), getAll('collection_logs'),
-      getAll('events'), getAll('cases'), getAll('tasks'),
-      getAll('documents'), getAll('document_blobs')
+      getInvoiceBalances(null, today), getAll('events'), getAll('cases'),
+      getAll('tasks'), getAll('documents'), getAll('document_blobs')
     ]);
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
     const leaseMap = new Map(leases.map((l) => [l.id, l]));
-    const blobMap = new Map(blobs.map((b) => [b.id, b]));
 
+    // 1. 到期與逾期提醒
     const rems = [];
     for (const inv of balances) {
       if (inv.status !== 'open' || inv.voided_at || inv.balance <= 0) continue;
@@ -2549,42 +3114,17 @@
         <div style="font-weight:700; font-size:15px;">${esc(r.title)}</div>
         <div class="detail">${esc(r.detail)}</div>
       </div>
-    `).join('') : '<div class="empty-box"><strong>目前沒有提醒</strong></div>';
+    `).join('') : '<div class="empty-box"><strong>目前沒有提醒</strong><br/>新增租約或待辦後，繳租提醒與到期倒數會自動出現在這裡。</div>';
 
-    // 催繳紀錄清單
-    const colList = collections.filter((c) => !c.voided_at).sort((a, b) => (b.log_date || b.created_at || '').localeCompare(a.log_date || a.created_at || ''));
-    document.getElementById('collectionsList').innerHTML = colList.length ? colList.map((c) => {
-      const l = leaseMap.get(c.lease_id);
-      const p = l ? propMap.get(l.property_id) : null;
-      const t = l ? tenantMap.get(l.tenant_id) : null;
-      const cDocs = docs.filter((d) => !d.voided_at && d.entity_type === 'collection' && d.entity_id === c.id);
-      return `
-        <div class="item-card">
-          <div class="item-head">
-            <div>
-              <div class="item-title">${esc(p ? p.code : '未綁租約')}｜${esc(c.channel || 'LINE')} 催繳</div>
-              <div class="detail">${toROC(c.log_date)}｜租客：${esc(t ? t.name : '—')}</div>
-            </div>
-            <button class="btn secondary sm" onclick="window._openCollectionModal('${c.id}')">檢視/編輯</button>
-          </div>
-          ${c.notice_content ? `<div class="detail" style="color:var(--text);"><strong>通知內容：</strong>${esc(c.notice_content)}</div>` : ''}
-          ${c.tenant_reply ? `<div class="detail" style="color:var(--primary);"><strong>租客回覆：</strong>${esc(c.tenant_reply)}</div>` : ''}
-          ${cDocs.length ? `<div class="photo-grid">${cDocs.map((d) => {
-            const b = blobMap.get(d.id);
-            const u = b ? URL.createObjectURL(new Blob([b.data], { type: b.mime_type || 'image/jpeg' })) : '';
-            return `<div class="photo-card">${u ? `<img src="${u}" alt="${esc(d.file_name)}" />` : ''}<div class="photo-meta">${esc(d.file_name)}</div></div>`;
-          }).join('')}</div>` : ''}
-        </div>
-      `;
-    }).join('') : '<div class="empty-box"><strong>尚無催繳紀錄</strong><br/>點上方「＋ 新增催繳紀錄」可記錄通知內容、租客回覆與 LINE 截圖。</div>';
-
-    // 事件紀錄
+    // 2. 事件時間軸
+    const blobMapForEv = new Map(blobs.map((b) => [b.id, b]));
     const evList = events.filter((e) => !e.voided_at).sort((a, b) => (b.occurred_at || b.event_date || '').localeCompare(a.occurred_at || a.event_date || ''));
     document.getElementById('eventsList').innerHTML = evList.length ? evList.map((e) => {
       const l = leaseMap.get(e.lease_id);
       const p = l ? propMap.get(l.property_id) : null;
       const evDocs = docs.filter((d) => !d.voided_at && d.entity_type === 'event' && d.entity_id === e.id);
       const occText = e.occurred_at ? e.occurred_at.replace('T', ' ').slice(0, 16) : toROC(e.event_date);
+      const crtText = e.created_at ? e.created_at.replace('T', ' ').slice(0, 16) : '';
       return `
         <div class="item-card">
           <div class="timeline-item" style="margin-bottom:0;">
@@ -2592,17 +3132,19 @@
               <div style="font-weight:700;">${esc(e.title)}</div>
               <button class="btn secondary sm" onclick="window._openEventModal('${e.id}')">編輯</button>
             </div>
-            <div class="detail">類型：<strong>${esc(e.category || '一般')}</strong>｜${p ? esc(p.code) : '未綁租約'}｜${esc(occText)}</div>
+            <div class="detail">類型：<strong>${esc(e.category || '一般')}</strong>｜${p ? esc(p.code) : '未綁租約'}</div>
+            <div class="detail">發生時間：${esc(occText)}｜建立時間：${esc(crtText)}${e.version > 1 ? `｜已修改 v${e.version}` : ''}</div>
             ${e.detail ? `<div class="detail" style="margin-top:4px; color:var(--text);">${esc(e.detail)}</div>` : ''}
-            ${evDocs.length ? `<div class="photo-grid">${evDocs.map((d) => {
-              const b = blobMap.get(d.id);
+            ${evDocs.length ? `<div class="photo-grid" style="margin-top:6px;">${evDocs.map((d) => {
+              const b = blobMapForEv.get(d.id);
               const u = b ? URL.createObjectURL(new Blob([b.data], { type: b.mime_type || 'image/jpeg' })) : '';
               return `<div class="photo-card">${u ? `<img src="${u}" alt="${esc(d.file_name)}" />` : ''}<div class="photo-meta">${esc(d.file_name)}</div></div>`;
             }).join('')}</div>` : ''}
           </div>
         </div>`;
-    }).join('') : '<div class="empty-box"><strong>尚無事件紀錄</strong></div>';
+    }).join('') : '<div class="empty-box"><strong>尚無事件紀錄</strong><br/>點上方「＋ 新增事件紀錄」或右下「＋」即可記錄催租、搬遷或修繕。</div>';
 
+    // 3. 待辦清單
     const tkList = tasks.filter((t) => !t.voided_at).sort((a, b) => (a.status === 'done') - (b.status === 'done'));
     document.getElementById('tasksList').innerHTML = tkList.length ? tkList.map((tk) => `
       <div class="item-card">
@@ -2614,8 +3156,9 @@
           <button class="btn secondary sm" onclick="window._toggleTask('${tk.id}')">${tk.status === 'done' ? '標為未完成' : '完成'}</button>
         </div>
       </div>
-    `).join('') : '<div class="empty-box"><strong>尚無待辦事項</strong></div>';
+    `).join('') : '<div class="empty-box"><strong>尚無待辦事項</strong><br/>點上方「＋ 新增待辦」記錄要跟進的事務。</div>';
 
+    // 4. 案件清單
     const csList = cases.filter((c) => !c.voided_at).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
     document.getElementById('casesList').innerHTML = csList.length ? csList.map((c) => {
       const l = leaseMap.get(c.lease_id);
@@ -2633,8 +3176,10 @@
             <button class="btn secondary sm" onclick="window._toggleCase('${c.id}')">${c.status === 'closed' ? '重新開啟' : '標記結案'}</button>
           </div>
         </div>`;
-    }).join('') : '<div class="empty-box"><strong>尚無案件紀錄</strong></div>';
+    }).join('') : '<div class="empty-box"><strong>尚無案件紀錄</strong><br/>點上方「＋ 新增案件」追蹤爭議或修繕案件。</div>';
 
+    // 5. 拍照存證列表
+    const blobMap = new Map(blobs.map((b) => [b.id, b]));
     const phDocs = docs.filter((d) => !d.voided_at && (d.mime_type || '').startsWith('image/')).sort((a, b) => (b.captured_at || '').localeCompare(a.captured_at || ''));
     document.getElementById('photosList').innerHTML = phDocs.length ? phDocs.map((d) => {
       const b = blobMap.get(d.id);
@@ -2648,65 +3193,8 @@
             <div>SHA: ${(d.sha256 || '').slice(0, 8)}</div>
           </div>
         </div>`;
-    }).join('') : '<div class="empty-box" style="grid-column:1/-1;"><strong>尚無存證照片</strong></div>';
+    }).join('') : '<div class="empty-box" style="grid-column:1/-1;"><strong>尚無存證照片</strong><br/>點上方「📷 拍照／選擇照片存證」或右下「＋」即可拍照保存。</div>';
   }
-
-  window._openCollectionModal = async (colId = null) => {
-    const [leases, props, tenants, existing] = await Promise.all([
-      getAll('leases'), getAll('properties'), getAll('tenants'), colId ? getById('collection_logs', colId) : Promise.resolve(null)
-    ]);
-    const propMap = new Map(props.map((p) => [p.id, p]));
-    const tenantMap = new Map(tenants.map((t) => [t.id, t]));
-    openModal(existing ? '檢視／編輯催繳紀錄' : '新增催繳紀錄', `
-      <div class="field"><label>關聯租約（必選）</label>
-        <select id="fColLease">
-          ${leases.filter(l => !l.voided_at).map(l => `<option value="${l.id}" ${existing?.lease_id === l.id ? 'selected' : ''}>${esc(propMap.get(l.property_id)?.code || '')} - ${esc(tenantMap.get(l.tenant_id)?.name || '')}</option>`).join('')}
-        </select>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label>催繳日期</label><input id="fColDate" type="date" value="${esc(existing?.log_date || todayTaipei())}" /></div>
-        <div class="field"><label>方式</label>
-          <select id="fColChannel">
-            <option value="LINE" ${(existing?.channel || 'LINE') === 'LINE' ? 'selected' : ''}>LINE</option>
-            <option value="電話" ${existing?.channel === '電話' ? 'selected' : ''}>電話</option>
-            <option value="存證信函" ${existing?.channel === '存證信函' ? 'selected' : ''}>存證信函</option>
-            <option value="當面" ${existing?.channel === '當面' ? 'selected' : ''}>當面</option>
-            <option value="其他" ${existing?.channel === '其他' ? 'selected' : ''}>其他</option>
-          </select>
-        </div>
-      </div>
-      <div class="field"><label>通知內容</label><textarea id="fColNotice" rows="3" placeholder="輸入本次發送的催繳內容">${esc(existing?.notice_content || '')}</textarea></div>
-      <div class="field"><label>租客回覆</label><textarea id="fColReply" rows="3" placeholder="記錄租客回覆內容或承諾日期">${esc(existing?.tenant_reply || '')}</textarea></div>
-      <div class="field"><label>附加 LINE 截圖／照片（可選）</label><input id="fColPhoto" type="file" accept="image/*" /></div>
-      <button id="btnSaveCol" class="btn">${existing ? '儲存修改' : '儲存催繳紀錄'}</button>
-    `);
-    document.getElementById('btnSaveCol').onclick = async () => {
-      try {
-        const lease_id = document.getElementById('fColLease').value;
-        if (!lease_id) throw new Error('請先選擇租約');
-        const saved = await putWithAudit('collection_logs', {
-          ...(existing || {}),
-          lease_id,
-          log_date: document.getElementById('fColDate').value || todayTaipei(),
-          channel: document.getElementById('fColChannel').value,
-          notice_content: document.getElementById('fColNotice').value.trim(),
-          tenant_reply: document.getElementById('fColReply').value.trim()
-        }, existing ? 'UPDATE' : 'INSERT', existing || null);
-        const photoInput = document.getElementById('fColPhoto');
-        if (photoInput && photoInput.files && photoInput.files[0]) {
-          const file = photoInput.files[0];
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          await saveDocumentWithBlob({
-            entity_type: 'collection', entity_id: saved.id, category: 'screenshot',
-            file_name: file.name || `col_${Date.now()}.jpg`,
-            mime_type: file.type || 'image/jpeg', bytes
-          });
-        }
-        closeModal(); await renderCalendarSection();
-      } catch (e) { alert('儲存失敗：' + e.message); }
-    };
-  };
-  document.getElementById('btnNewCollection').addEventListener('click', () => window._openCollectionModal(null));
 
   const EVENT_CATEGORIES = [
     '催租', '欠租', '提前解約', '通知搬遷', '尚未搬離', '店面未清空',
@@ -2837,13 +3325,19 @@
     } catch (err) { alert('存證照片儲存失敗：' + err.message); }
   });
 
-  const PAGE_TITLES = { dashboard: '總覽', properties: '店面', billing: '租金', calendar: '行事曆', more: '更多' };
+  /* =========================================================
+   * 導覽、PWA 與事件
+   * ========================================================= */
+  const PAGE_TITLES = {
+    dashboard: '總覽', properties: '店面', billing: '租金', calendar: '行事曆', more: '更多'
+  };
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.dataset.view;
       document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b === btn));
       document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${target}`));
-      document.getElementById('pageTitle').textContent = PAGE_TITLES[target] || '總覽';
+      const pt = document.getElementById('pageTitle');
+      if (pt) pt.textContent = PAGE_TITLES[target] || '總覽';
       closeFabMenu();
       if (target === 'dashboard') refreshStats();
       if (target === 'properties') renderPropertiesSection();
@@ -2887,10 +3381,20 @@
   });
   document.getElementById('fabBackdrop').addEventListener('click', closeFabMenu);
   document.getElementById('fabPay').addEventListener('click', () => { closeFabMenu(); window._openPaymentModal(); });
-  document.getElementById('fabCollection').addEventListener('click', () => { closeFabMenu(); window._openCollectionModal(null); });
   document.getElementById('fabEvent').addEventListener('click', () => { closeFabMenu(); window._openEventModal(null); });
   document.getElementById('fabPhoto').addEventListener('click', () => { closeFabMenu(); document.getElementById('filePhotoEvidence').click(); });
   document.getElementById('fabTask').addEventListener('click', () => { closeFabMenu(); document.getElementById('btnNewTask').click(); });
+
+  function refreshPwaStatus() {
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    const swSupported = 'serviceWorker' in navigator;
+    const isHttp = location.protocol === 'https:' || location.hostname === 'localhost';
+    const _ps = document.getElementById('pwaStatus'); if (!_ps) return; _ps.innerHTML = `
+      <span>目前開啟方式</span><span>${standalone ? '已安裝（Standalone）' : '瀏覽器分頁'}</span>
+      <span>協定環境</span><span>${isHttp ? 'HTTPS / 本機（可安裝 PWA）' : '本機檔案（需部署至 HTTPS 才可安裝）'}</span>
+      <span>Service Worker 支援</span><span>${swSupported ? '支援' : '不支援'}</span>
+    `;
+  }
 
   function registerInlineManifestAndSW() {
     const manifestObj = {
@@ -2917,7 +3421,7 @@
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       const swCode = `
-        const CACHE = 'shop-lease-shell-v610';
+        const CACHE = 'shop-lease-shell-v3';
         self.addEventListener('install', (e) => {
           e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./'])));
           self.skipWaiting();
@@ -2938,18 +3442,41 @@
 
   document.getElementById('btnRefreshCounts').addEventListener('click', () => refreshStats());
   document.getElementById('btnRun').addEventListener('click', () => runSelfTests());
+  async function reloadAllViews() {
+    await refreshBackupBanner();
+    await refreshStats();
+    await renderPropertiesSection();
+    await renderBillingSection();
+    await renderCalendarSection();
+  }
+
   document.getElementById('btnReset').addEventListener('click', async () => {
-    const ans = prompt('此操作將清空所有正式資料且無法復原。
-請輸入「確認清空」四個字以繼續：');
+    const ans = prompt('此操作將清空所有正式資料且無法復原。\n請輸入「確認清空」四個字以繼續：');
     if (ans !== '確認清空') {
       if (ans !== null) alert('輸入不正確，已取消清空操作。');
       return;
     }
-    await resetDB(); await openDB(); await refreshBackupBanner(); await refreshStats();
-    document.getElementById('summaryCard').style.display = 'block';
-    document.getElementById('resultsCard').style.display = 'none';
-    document.getElementById('summaryText').textContent = '已清空並重新建立空資料庫。';
-    document.getElementById('metaInfo').innerHTML = '';
+    const btn = document.getElementById('btnReset');
+    btn.disabled = true;
+    try {
+      document.getElementById('summaryCard').style.display = 'block';
+      document.getElementById('resultsCard').style.display = 'none';
+      document.getElementById('summaryText').textContent = '⏳ 正在關閉連線並清空資料庫…';
+      await withTimeout((async () => {
+        closeAllDBs();
+        await resetDB(DB_NAME);
+        await openDB(DB_NAME);
+        await reloadAllViews();
+      })(), 15000, '清空資料庫');
+      document.getElementById('summaryText').textContent = '✅ 已清空並重新建立空資料庫。';
+      document.getElementById('metaInfo').innerHTML = '';
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      document.getElementById('summaryText').textContent = `❌ 清空失敗：${msg}`;
+      showGlobalError(`清空失敗：${msg}`, 'btnReset');
+    } finally {
+      btn.disabled = false;
+    }
   });
   document.getElementById('btnAddSamplePhoto').addEventListener('click', async () => {
     const doc = await saveDocumentWithBlob({ entity_type: 'property', entity_id: 'manual-test', category: 'photo', file_name: `sample_${Date.now()}.png`, mime_type: 'image/png', bytes: await makeSamplePngBytes() });
@@ -2976,48 +3503,98 @@
     const file = e.target.files[0]; e.target.value = '';
     if (!file) return;
     if (!confirm('匯入將會覆蓋目前手機內的資料並還原成備份檔的內容，確定要繼續嗎？')) return;
+    const statusEl = document.getElementById('manualStatus');
+    const btnImport = document.getElementById('btnImportZip');
+    btnImport.disabled = true;
+    statusEl.style.color = '';
+    statusEl.textContent = '⏳ 正在關閉連線、還原資料並重新載入畫面…';
     try {
-      const { restoredFiles, manifest } = await importBackupZip(await file.arrayBuffer());
-      await refreshBackupBanner(); await refreshStats();
-      document.getElementById('manualStatus').textContent =
-        `✅ 還原完成！版本：${manifest.app_version || '未知'}｜匯出時間：${toROC(manifest.exported_at)}｜已還原 ${restoredFiles} 個附件。`;
+      const buf = await file.arrayBuffer();
+      const { restoredFiles, manifest, actualCounts, mismatches } = await importBackupZip(buf, DB_NAME);
+      await openDB(DB_NAME);
+      await reloadAllViews();
+      const c = actualCounts || {};
+      const summaryLine = `已還原：店面 ${c.properties ?? 0}、租客 ${c.tenants ?? 0}、租約 ${c.leases ?? 0}、帳單 ${c.rent_invoices ?? 0}、收款 ${c.rent_payments ?? 0}、退款 ${c.payment_refunds ?? 0}、附件 ${restoredFiles}`;
+      if (mismatches && mismatches.length > 0) {
+        statusEl.style.color = 'var(--bad)';
+        statusEl.style.fontWeight = '700';
+        statusEl.textContent = `⚠️ 還原完成但筆數不一致！${summaryLine}｜差異：${mismatches.join('、')}`;
+        showGlobalError(`還原筆數與 manifest 不一致：${mismatches.join('、')}`, 'importBackupZip.verify');
+      } else {
+        statusEl.style.color = 'var(--ok)';
+        statusEl.style.fontWeight = '700';
+        statusEl.textContent = `✅ 還原完成！${summaryLine}（版本：${manifest.app_version || '未知'}｜匯出時間：${toROC(manifest.exported_at)}）`;
+      }
     } catch (err) {
-      document.getElementById('manualStatus').textContent = `匯入失敗：${err.message}`;
+      const msg = err && err.message ? err.message : String(err);
+      statusEl.style.color = 'var(--bad)';
+      statusEl.style.fontWeight = '700';
+      statusEl.textContent = `❌ 匯入失敗：${msg}`;
+      showGlobalError(`匯入失敗：${msg}`, 'fileImportZip');
+    } finally {
+      btnImport.disabled = false;
     }
   });
 
-  safeBind(() => {
-    const btnDismiss = document.getElementById('btnDismissError');
-    if (btnDismiss) {
-      btnDismiss.addEventListener('click', () => {
-        const b = document.getElementById('globalErrorBanner');
-        if (b) b.style.display = 'none';
-      });
-    }
-  });
-  safeBind(() => registerInlineManifestAndSW());
+  (async () => {
+    // 診斷橫幅按鈕綁定
+    const btnCloseErr = document.getElementById('btnCloseDiagErr');
+    const btnCopyErr = document.getElementById('btnCopyDiagErr');
+    if (btnCloseErr) btnCloseErr.addEventListener('click', () => {
+      const b = document.getElementById('diagErrorBanner');
+      if (b) b.style.display = 'none';
+    });
+    if (btnCopyErr) btnCopyErr.addEventListener('click', async () => {
+      const t = document.getElementById('diagErrorText')?.textContent || '';
+      try { await navigator.clipboard.writeText(t); } catch (_) {}
+    });
 
-  async function bootApp() {
+    // 步驟 1 & 2：資料庫開啟與升級
+    setDiagStep('open', 'pending', '開啟中（上限5秒）');
     try {
       await openDB(DB_NAME);
-    } catch (err) {
-      showGlobalError('資料庫開啟失敗', err && err.message ? err.message : String(err));
+    } catch (e) {
+      const msg = e && e.message ? e.message : String(e);
+      const st = (e && e.isTimeout) ? 'timeout' : 'fail';
+      if (_diagState.open.state === 'pending') setDiagStep('open', st, msg);
+      if (_diagState.upgrade.state === 'pending') setDiagStep('upgrade', st, msg);
+      setDiagStep('bind', 'fail', '未執行');
+      setDiagStep('render', 'fail', '未執行');
+      showGlobalError(msg, 'openDB');
       return;
     }
-    try { await generateInvoices(todayTaipei()); } catch (err) {
-      showGlobalError('自動產生帳單略過', err && err.message ? err.message : String(err));
-    }
-    try { await refreshBackupBanner(); } catch (_) {}
-    try { await refreshStats(); } catch (err) {
-      showGlobalError('總覽統計載入失敗', err && err.message ? err.message : String(err));
-    }
-  }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => { bootApp(); });
-  } else {
-    bootApp();
-  }
+    // 步驟 3：事件綁定（v6.0.1 監聽器已在上方掛載，此處驗證關鍵節點存在）
+    setDiagStep('bind', 'pending', '檢查中');
+    try {
+      const requiredIds = ['btnRun', 'btnExportZip', 'btnImportZip', 'fabQuick', 'btnCloseModal'];
+      const missing = requiredIds.filter((id) => !document.getElementById(id));
+      if (missing.length) throw new Error('缺少按鈕元素：' + missing.join(', '));
+      setDiagStep('bind', 'ok', '完成');
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      setDiagStep('bind', 'fail', msg);
+      showGlobalError(msg, 'eventBind');
+      return;
+    }
+
+    // 步驟 4：畫面繪製
+    setDiagStep('render', 'pending', '繪製中');
+    try {
+      registerInlineManifestAndSW();
+      try { await generateInvoices(todayTaipei()); } catch (invErr) {
+        showGlobalError(invErr && invErr.message ? invErr.message : String(invErr), 'generateInvoices');
+      }
+      await refreshBackupBanner();
+      await refreshStats();
+      refreshPwaStatus();
+      setDiagStep('render', 'ok', '完成');
+    } catch (err) {
+      const msg = err && err.message ? err.message : String(err);
+      setDiagStep('render', 'fail', msg);
+      showGlobalError(msg, 'render');
+    }
+  })();
 })();
 </script>
 </body>
