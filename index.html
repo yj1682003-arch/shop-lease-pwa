@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.0.9 刪除租約版）</title>
+  <title>智慧店面租賃管理（v6.0.10 租期押金更正版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.0.9</span>
+    <span class="ver-pill">v6.0.10</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -806,7 +806,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.0.9</span>
+          <span>版本</span><span>v6.0.10</span>
           <span>資料庫版本</span><span>v2</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -846,7 +846,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.0.9';
+  const APP_VERSION = 'v6.0.10';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 2;
@@ -2238,6 +2238,13 @@
   const MOVE_LABEL = { none: '未通知', notified: '已通知搬遷', moving: '搬遷中', not_vacated: '尚未搬離', not_cleared: '店面未清空', left_items: '遺留設備物品', cleared: '已清空' };
   const HAND_LABEL = { none: '未開始', scheduled: '已預約', incomplete: '未完成點交', completed: '已完成點交' };
   const DEP_ST_LABEL = { not_received: '未收取', held: '保管中', disputing: '押金爭議', offsetting: '抵扣結算中', settled: '已結清退還' };
+  const DEP_KIND_LABEL = { receive: '收取押金', offset_rent: '押金抵租', deduct_damage: '扣損修繕', refund: '退還押金' };
+  function computeDepositSummary(depTxns) {
+    const active = depTxns.filter((t) => !t.voided_at);
+    const received = round2(active.filter((t) => t.kind === 'receive').reduce((s, t) => s + Number(t.amount || 0), 0));
+    const used = round2(active.filter((t) => ['offset_rent', 'deduct_damage', 'refund'].includes(t.kind)).reduce((s, t) => s + Number(t.amount || 0), 0));
+    return { received, used, balance: round2(received - used) };
+  }
 
   async function renderPropertiesSection() {
     const [props, tenants, leases, deposits, depTxns] = await Promise.all([
@@ -2473,7 +2480,7 @@
   window._editTenant = async (id) => openTenantModal(await getById('tenants', id));
   document.getElementById('btnNewTenant').addEventListener('click', () => openTenantModal(null));
 
-  // 租約新增／編輯
+  // 租約新增／編輯（v6.0.10 支援更正租期、修改約定押金）
   async function openLeaseModal(existing = null) {
     const [props, tenants, allDeps, allInvs, allPays] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('deposits'),
@@ -2491,7 +2498,7 @@
     }
     openModal(existing ? '編輯租約' : '新增租約（自動建押金）', `
       ${existing && hasLinkedFinance
-        ? '<div class="detail" style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:var(--warn-bg); color:var(--warn); font-weight:600;">此租約已有帳單或收款紀錄，為維持帳務一致性，店面、租客與起租日已鎖定。</div>'
+        ? '<div class="detail" style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:var(--warn-bg); color:var(--warn); font-weight:600;">此租約已有帳單或收款紀錄：店面與租客已鎖定。若需調整起租日或到期日，可直接透過下方「更正租期」修改（需填原因並再確認）。</div>'
         : ''}
       <div class="field"><label>店面</label>
         <select id="fLeaseProp" ${existing && hasLinkedFinance ? 'disabled' : ''}>
@@ -2504,10 +2511,12 @@
         </select>
       </div>
       <div class="grid-2">
-        <div class="field"><label>起租日</label><input id="fLeaseStart" type="date" value="${esc(existing?.start_date || todayTaipei())}" ${existing && hasLinkedFinance ? 'disabled' : ''} /></div>
-        <div class="field"><label>到期日</label><input id="fLeaseEnd" type="date" value="${esc(existing?.end_date || addMonthsKeepDay(todayTaipei(), 12))}" /></div>
+        <div class="field"><label>${existing ? '起租日（更正租期）' : '起租日'}</label><input id="fLeaseStart" type="date" value="${esc(existing?.start_date || todayTaipei())}" /></div>
+        <div class="field"><label>${existing ? '到期日（更正租期）' : '到期日'}</label><input id="fLeaseEnd" type="date" value="${esc(existing?.end_date || addMonthsKeepDay(todayTaipei(), 12))}" /></div>
       </div>
       <div class="field"><label>起帳日（起帳日以前不產生帳單、不提醒）</label><input id="fLeaseBillingFrom" type="date" value="${esc(existing?.billing_from || existing?.start_date || todayTaipei())}" /></div>
+      ${existing ? `
+      <div class="field"><label>更正原因（修改起租日、到期日或約定押金時填寫）</label><input id="fLeaseReason" placeholder="例：合約誤植更正、雙方協議調整租期或押金" /></div>` : ''}
       <div class="grid-2">
         <div class="field"><label>每月繳租日（1-31）</label><input id="fLeaseDay" type="number" min="1" max="31" value="${esc(existing?.billing_day || 5)}" /></div>
         <div class="field"><label>1. 租約狀態</label>
@@ -2542,7 +2551,8 @@
           </select>
         </div>
       </div>
-      ${existing ? '' : `
+      ${existing ? (depRec ? `
+      <div class="field"><label>約定押金（只改約定金額，不動實收／扣抵／退款與帳單）</label><input id="fLeaseDepAgreed" type="number" value="${esc(depRec.agreed_amount ?? 0)}" /></div>` : '') : `
       <div class="grid-2">
         <div class="field"><label>月租金</label><input id="fLeaseRent" type="number" value="35000" /></div>
         <div class="field"><label>約定押金</label><input id="fLeaseDep" type="number" value="70000" /></div>
@@ -2555,10 +2565,17 @@
         if (existing) {
           const nextProp = hasLinkedFinance ? existing.property_id : document.getElementById('fLeaseProp').value;
           const nextTen = hasLinkedFinance ? existing.tenant_id : document.getElementById('fLeaseTen').value;
-          const nextStart = hasLinkedFinance ? existing.start_date : document.getElementById('fLeaseStart').value;
+          const nextStart = document.getElementById('fLeaseStart').value;
           const nextEnd = document.getElementById('fLeaseEnd').value;
           const bf = document.getElementById('fLeaseBillingFrom').value || nextStart;
           const nextStatus = document.getElementById('fLeaseStatus').value;
+          const reasonInput = (document.getElementById('fLeaseReason')?.value || '').trim();
+          const depAgreedEl = document.getElementById('fLeaseDepAgreed');
+          const nextAgreed = depAgreedEl ? round2(Number(depAgreedEl.value || 0)) : (depRec ? round2(depRec.agreed_amount || 0) : 0);
+
+          if (!nextStart || !nextEnd) throw new Error('請填寫起租日與到期日。');
+          if (nextEnd < nextStart) throw new Error('到期日不可早於起租日。');
+
           const activeStatuses = ['active', 'terminating', 'ended'];
           if (activeStatuses.includes(nextStatus)) {
             const otherLeases = (await getAll('leases')).filter((l) => l.id !== existing.id && l.property_id === nextProp && !l.voided_at && activeStatuses.includes(l.status));
@@ -2569,6 +2586,88 @@
               }
             }
           }
+
+          const termChanged = (nextStart !== existing.start_date || nextEnd !== existing.end_date);
+          const depAgreedChanged = Boolean(depRec && depAgreedEl && nextAgreed !== round2(depRec.agreed_amount || 0));
+
+          if (depAgreedChanged && nextAgreed < 0) throw new Error('約定押金不可為負數。');
+
+          let invoicesToRemove = [];
+          let monthsToAdd = [];
+
+          if (termChanged || bf !== (existing.billing_from || existing.start_date)) {
+            if (termChanged && !reasonInput) {
+              throw new Error('更正起租日或到期日時，請先填寫「更正原因」。');
+            }
+            const today = todayTaipei();
+            const capEnd = existing.billing_end_date && existing.billing_end_date < nextEnd ? existing.billing_end_date : nextEnd;
+            const limit = capEnd < today ? capEnd : today;
+            const newValidMonths = new Set();
+            const leaseTerms = (await getAll('lease_rent_terms')).filter((t) => t.lease_id === existing.id && !t.voided_at).sort((a, b) => b.effective_from.localeCompare(a.effective_from));
+            for (let k = 0; k < 600; k++) {
+              const ps = addMonthsKeepDay(nextStart, k);
+              if (ps > limit) break;
+              if (ps < bf) continue;
+              const pm = firstOfMonth(ps);
+              if (leaseTerms.some((t) => t.effective_from <= ps)) {
+                newValidMonths.add(pm);
+              }
+            }
+            const curBalances = (await getInvoiceBalances(existing.id, today)).filter((b) => !b.voided_at && b.status !== 'void');
+            const paidConflicts = [];
+            for (const inv of curBalances) {
+              if (!newValidMonths.has(inv.period_month)) {
+                if (Number(inv.paid || 0) > 0) {
+                  paidConflicts.push(`${inv.period_month.slice(0, 7)}（已收／已抵 ${fmtMoney(inv.paid)}）`);
+                } else {
+                  invoicesToRemove.push(inv);
+                }
+              }
+            }
+            if (paidConflicts.length > 0) {
+              throw new Error(`無法更正租期，以下已收款（含部分收款或抵租）的帳單與新租期衝突：\n${paidConflicts.join('、')}\n\n請先調整租期範圍，或確認帳務紀錄。`);
+            }
+            const remainMonths = new Set(curBalances.filter((b) => !invoicesToRemove.some((r) => r.id === b.id)).map((b) => b.period_month));
+            for (const pm of newValidMonths) {
+              if (!remainMonths.has(pm)) monthsToAdd.push(pm.slice(0, 7));
+            }
+            const remList = invoicesToRemove.map((r) => r.period_month.slice(0, 7));
+            const confirmMsg = [
+              `確定要更正租期嗎？`,
+              `原租期：${toROC(existing.start_date)} ～ ${toROC(existing.end_date)}`,
+              `新租期：${toROC(nextStart)} ～ ${toROC(nextEnd)}`,
+              `更正原因：${reasonInput || '調整起帳日'}`,
+              `將會新增的帳單月份：${monthsToAdd.length ? monthsToAdd.join('、') : '無'}`,
+              `將會取消（移除未收款）的帳單月份：${remList.length ? remList.join('、') : '無'}`
+            ].join('\n');
+            if (!confirm(confirmMsg)) return;
+          }
+
+          if (depAgreedChanged) {
+            const depConfirmMsg = [
+              `確定要修改約定押金嗎？`,
+              `原約定押金：${fmtMoney(depRec.agreed_amount)}`,
+              `新約定押金：${fmtMoney(nextAgreed)}`,
+              `原因：${reasonInput || '未填寫'}`,
+              `（僅修改約定金額，不會更動實收、扣抵、退款紀錄與租金帳單）`
+            ].join('\n');
+            if (!confirm(depConfirmMsg)) return;
+          }
+
+          if (invoicesToRemove.length > 0) {
+            const db = await openDB(DB_NAME);
+            const ts = nowIso();
+            const tx = db.transaction(['rent_invoices', 'audit_logs'], 'readwrite');
+            for (const inv of invoicesToRemove) {
+              tx.objectStore('rent_invoices').delete(inv.id);
+              tx.objectStore('audit_logs').put({
+                id: uuid(), table_name: 'rent_invoices', record_id: inv.id, action: 'DELETE',
+                old_data: inv, new_data: null, reason: reasonInput || '更正租期移除未收款帳單', created_at: ts
+              });
+            }
+            await txDone(tx);
+          }
+
           await putWithAudit('leases', {
             ...existing,
             property_id: nextProp,
@@ -2580,22 +2679,32 @@
             status: nextStatus,
             possession_status: document.getElementById('fLeasePoss').value,
             moveout_status: document.getElementById('fLeaseMove').value,
-            handover_status: document.getElementById('fLeaseHand').value
+            handover_status: document.getElementById('fLeaseHand').value,
+            ...(termChanged ? { term_correction_reason: reasonInput, term_corrected_at: nowIso() } : {})
           }, 'UPDATE', existing);
+
           if (depRec) {
-            await putWithAudit('deposits', {
-              ...depRec,
-              settlement_status: document.getElementById('fLeaseDepStatus').value
-            }, 'UPDATE', depRec);
+            const nextDepStatus = document.getElementById('fLeaseDepStatus').value;
+            if (depAgreedChanged || nextDepStatus !== depRec.settlement_status) {
+              await putWithAudit('deposits', {
+                ...depRec,
+                agreed_amount: nextAgreed,
+                settlement_status: nextDepStatus,
+                ...(depAgreedChanged ? { agreed_change_reason: reasonInput || '修改約定押金', agreed_changed_at: nowIso() } : {})
+              }, 'UPDATE', depRec);
+            }
           }
         } else {
           const sd = document.getElementById('fLeaseStart').value;
+          const ed = document.getElementById('fLeaseEnd').value;
+          if (!sd || !ed) throw new Error('請填寫起租日與到期日。');
+          if (ed < sd) throw new Error('到期日不可早於起租日。');
           const bf = document.getElementById('fLeaseBillingFrom').value || sd;
           await createLease({
             property_id: document.getElementById('fLeaseProp').value,
             tenant_id: document.getElementById('fLeaseTen').value,
             start_date: sd,
-            end_date: document.getElementById('fLeaseEnd').value,
+            end_date: ed,
             billing_from: bf,
             billing_day: Number(document.getElementById('fLeaseDay').value),
             monthly_rent: Number(document.getElementById('fLeaseRent').value),
@@ -2647,24 +2756,88 @@
   window._editLease = async (id) => openLeaseModal(await getById('leases', id));
   document.getElementById('btnNewLease').addEventListener('click', () => openLeaseModal(null));
 
-  // 押金明細與新增異動
+  // 押金明細與異動（v6.0.10 中文名稱、日期與備註、作廢與餘額檢核、超收提醒）
+  window._voidDepositTxn = async (txnId, depId, leaseId) => {
+    try {
+      const [dep, allTxns] = await Promise.all([
+        getById('deposits', depId),
+        getAll('deposit_transactions')
+      ]);
+      const depTxns = allTxns.filter((t) => t.deposit_id === depId);
+      const target = depTxns.find((t) => t.id === txnId);
+      if (!target || target.voided_at) return alert('找不到有效的押金異動紀錄。');
+
+      const kindLabel = DEP_KIND_LABEL[target.kind] || target.kind;
+      const reason = prompt(`請輸入作廢原因（${kindLabel} ${fmtMoney(target.amount)}）：`);
+      if (reason === null) return;
+      if (!reason.trim()) return alert('作廢原因必填。');
+
+      const afterTxns = depTxns.filter((t) => t.id !== txnId && !t.voided_at);
+      const afterSum = computeDepositSummary(afterTxns);
+      if (afterSum.balance < 0) {
+        alert(`無法作廢！\n作廢此筆「${kindLabel} ${fmtMoney(target.amount)}」後，押金餘額將變為負數（${fmtMoney(afterSum.balance)}）。\n請先作廢後續的抵租、扣損或退款紀錄。`);
+        return;
+      }
+
+      const confirmMsg = [
+        `確定要作廢這筆押金紀錄嗎？`,
+        `項目：${kindLabel} ${fmtMoney(target.amount)}`,
+        `日期：${toROC(target.txn_date || (target.created_at || '').slice(0, 10))}`,
+        `作廢原因：${reason.trim()}`,
+        target.kind === 'offset_rent' && target.invoice_id ? '（對應帳單將自動恢復為未抵扣狀態）' : '',
+        `作廢後押金餘額：${fmtMoney(afterSum.balance)}`
+      ].filter(Boolean).join('\n');
+      if (!confirm(confirmMsg)) return;
+
+      await putWithAudit('deposit_transactions', {
+        ...target,
+        voided_at: nowIso(),
+        void_reason: reason.trim()
+      }, 'VOID', target);
+
+      if (dep) {
+        let nextSt = dep.settlement_status;
+        if (afterSum.received === 0 && afterSum.used === 0) nextSt = 'not_received';
+        else if (afterSum.balance === 0 && afterSum.used > 0) nextSt = 'settled';
+        else if (afterSum.balance > 0) nextSt = 'held';
+        if (nextSt !== dep.settlement_status) {
+          await putWithAudit('deposits', { ...dep, settlement_status: nextSt }, 'UPDATE', dep);
+        }
+      }
+
+      await window._manageDeposit(depId, leaseId);
+      await renderPropertiesSection();
+      await renderBillingSection();
+      await refreshStats();
+    } catch (e) {
+      alert('作廢失敗：' + (e && e.message ? e.message : String(e)));
+    }
+  };
+
   window._manageDeposit = async (depId, leaseId) => {
     const [dep, txns, invs] = await Promise.all([
       getById('deposits', depId),
       getAll('deposit_transactions'),
       getInvoiceBalances(leaseId, todayTaipei())
     ]);
-    const list = txns.filter((t) => t.deposit_id === depId && !t.voided_at);
+    const list = txns.filter((t) => t.deposit_id === depId).sort((a, b) => (b.txn_date || b.created_at || '').localeCompare(a.txn_date || a.created_at || ''));
+    const sum = computeDepositSummary(list);
     const openInvs = invs.filter((i) => i.balance > 0 && i.status === 'open');
     openModal('押金明細與異動', `
-      <div class="detail" style="margin-bottom:10px;">約定押金：<strong>${fmtMoney(dep.agreed_amount)}</strong></div>
-      <div class="field"><label>異動類型</label>
-        <select id="fDepKind">
-          <option value="receive">收取押金</option>
-          <option value="offset_rent">押金抵租</option>
-          <option value="deduct_damage">扣損修繕</option>
-          <option value="refund">退還押金</option>
-        </select>
+      <div class="detail" style="margin-bottom:10px;">
+        約定押金：<strong>${fmtMoney(dep.agreed_amount)}</strong>｜實收：<strong>${fmtMoney(sum.received)}</strong><br/>
+        已扣／抵租／退：<strong>${fmtMoney(sum.used)}</strong>｜目前餘額：<strong style="color:${sum.balance < 0 ? 'var(--bad)' : 'var(--ok)'};">${fmtMoney(sum.balance)}</strong>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>異動類型</label>
+          <select id="fDepKind">
+            <option value="receive">收取押金</option>
+            <option value="offset_rent">押金抵租</option>
+            <option value="deduct_damage">扣損修繕</option>
+            <option value="refund">退還押金</option>
+          </select>
+        </div>
+        <div class="field"><label>日期</label><input id="fDepDate" type="date" value="${todayTaipei()}" /></div>
       </div>
       <div class="field"><label>金額</label><input id="fDepAmt" type="number" placeholder="輸入金額" /></div>
       <div class="field"><label>抵租帳單（僅押金抵租選用）</label>
@@ -2673,22 +2846,45 @@
       <div class="field"><label>備註</label><input id="fDepNote" /></div>
       <button id="btnAddDepTxn" class="btn">新增押金異動</button>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
-      ${list.length ? list.map((t) => `<div class="row"><div><strong>${esc(t.kind)}</strong><div class="detail">${esc(t.note || '')}</div></div><span>${fmtMoney(t.amount)}</span></div>`).join('') : '<div class="detail">尚無異動紀錄</div>'}
+      ${list.length ? list.map((t) => {
+        const isVoid = Boolean(t.voided_at);
+        const label = DEP_KIND_LABEL[t.kind] || t.kind;
+        const dtStr = toROC(t.txn_date || (t.created_at || '').slice(0, 10));
+        return `<div class="row" style="align-items:center; ${isVoid ? 'opacity:0.65;' : ''}">
+          <div>
+            <div><strong>${esc(label)}</strong> ${isVoid ? '<span class="pill-status st-void" style="font-size:12px; padding:2px 8px;">已作廢</span>' : ''}</div>
+            <div class="detail">日期：${esc(dtStr)}${t.note ? `｜備註：${esc(t.note)}` : ''}</div>
+            ${isVoid ? `<div class="detail" style="color:var(--bad);">作廢原因：${esc(t.void_reason || '未填')}（${toROC((t.voided_at || '').slice(0, 10))}）</div>` : ''}
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <div style="font-weight:700; ${isVoid ? 'text-decoration:line-through; color:var(--muted);' : ''}">${fmtMoney(t.amount)}</div>
+            ${!isVoid ? `<button class="btn danger sm" style="min-height:36px; padding:4px 10px; font-size:14px; margin-top:4px;" onclick="window._voidDepositTxn('${t.id}','${depId}','${leaseId}')">作廢</button>` : ''}
+          </div>
+        </div>`;
+      }).join('') : '<div class="detail">尚無異動紀錄</div>'}
     `);
     document.getElementById('btnAddDepTxn').onclick = async () => {
       try {
-        const amt = Number(document.getElementById('fDepAmt').value);
+        const kind = document.getElementById('fDepKind').value;
+        const amt = round2(Number(document.getElementById('fDepAmt').value));
+        const txnDate = document.getElementById('fDepDate').value || todayTaipei();
         if (!amt || amt <= 0) throw new Error('請輸入大於 0 的金額');
+        if (kind === 'receive' && round2(sum.received + amt) > round2(Number(dep.agreed_amount || 0))) {
+          const ok = confirm(`提醒：實收押金將超過約定押金！\n\n約定押金：${fmtMoney(dep.agreed_amount)}\n目前實收：${fmtMoney(sum.received)}\n本次新增：${fmtMoney(amt)}\n合計實收：${fmtMoney(round2(sum.received + amt))}\n\n確定要繼續儲存嗎？`);
+          if (!ok) return;
+        }
         await putWithAudit('deposit_transactions', {
           deposit_id: depId,
           invoice_id: document.getElementById('fDepInv').value || null,
-          kind: document.getElementById('fDepKind').value,
-          amount: round2(amt),
+          kind,
+          txn_date: txnDate,
+          amount: amt,
           note: document.getElementById('fDepNote').value.trim()
         }, 'INSERT');
         await window._manageDeposit(depId, leaseId);
         await renderPropertiesSection();
         await renderBillingSection();
+        await refreshStats();
       } catch (e) { alert('新增失敗：' + e.message); }
     };
   };
