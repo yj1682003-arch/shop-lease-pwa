@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.0.8 編輯租約強化版）</title>
+  <title>智慧店面租賃管理（v6.0.9 刪除租約版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.0.8</span>
+    <span class="ver-pill">v6.0.9</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -806,7 +806,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.0.8</span>
+          <span>版本</span><span>v6.0.9</span>
           <span>資料庫版本</span><span>v2</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -846,7 +846,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.0.8';
+  const APP_VERSION = 'v6.0.9';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 2;
@@ -1650,6 +1650,60 @@
     const term = await putWithAudit('lease_rent_terms', { lease_id: lease.id, effective_from: start_date, monthly_rent: round2(monthly_rent), reason: '首期約定租金' }, 'INSERT', null, dbName);
     const deposit = await putWithAudit('deposits', { lease_id: lease.id, agreed_amount: round2(deposit_agreed || 0), settlement_status: 'not_received' }, 'INSERT', null, dbName);
     return { lease, term, deposit };
+  }
+  async function deleteLease(leaseId, dbName = DB_NAME) {
+    const [lease, payments, deposits, depTxns, invoices, rentTerms] = await Promise.all([
+      getById('leases', leaseId, dbName),
+      getAll('rent_payments', dbName),
+      getAll('deposits', dbName),
+      getAll('deposit_transactions', dbName),
+      getAll('rent_invoices', dbName),
+      getAll('lease_rent_terms', dbName)
+    ]);
+    if (!lease) throw new Error('找不到此租約。');
+    const leasePayments = payments.filter((p) => p.lease_id === leaseId);
+    const leaseDeps = deposits.filter((d) => d.lease_id === leaseId);
+    const depIds = new Set(leaseDeps.map((d) => d.id));
+    const leaseDepTxns = depTxns.filter((t) => depIds.has(t.deposit_id));
+    if (leasePayments.length > 0 || leaseDepTxns.length > 0) {
+      const reasons = [];
+      if (leasePayments.length > 0) reasons.push(`收款紀錄 ${leasePayments.length} 筆`);
+      if (leaseDepTxns.length > 0) reasons.push(`押金異動紀錄 ${leaseDepTxns.length} 筆`);
+      throw new Error(`無法刪除此租約，原因：已有${reasons.join('、')}。為保留帳務與稽核完整性，請改將租約狀態設為「已結束」。`);
+    }
+    const leaseInvs = invoices.filter((i) => i.lease_id === leaseId);
+    const leaseTerms = rentTerms.filter((t) => t.lease_id === leaseId);
+    const db = await openDB(dbName);
+    const ts = nowIso();
+    const tx = db.transaction(['leases', 'lease_rent_terms', 'deposits', 'rent_invoices', 'audit_logs'], 'readwrite');
+    tx.objectStore('leases').delete(leaseId);
+    tx.objectStore('audit_logs').put({
+      id: uuid(), table_name: 'leases', record_id: leaseId, action: 'DELETE',
+      old_data: lease, new_data: null, created_at: ts
+    });
+    for (const inv of leaseInvs) {
+      tx.objectStore('rent_invoices').delete(inv.id);
+      tx.objectStore('audit_logs').put({
+        id: uuid(), table_name: 'rent_invoices', record_id: inv.id, action: 'DELETE',
+        old_data: inv, new_data: null, created_at: ts
+      });
+    }
+    for (const dep of leaseDeps) {
+      tx.objectStore('deposits').delete(dep.id);
+      tx.objectStore('audit_logs').put({
+        id: uuid(), table_name: 'deposits', record_id: dep.id, action: 'DELETE',
+        old_data: dep, new_data: null, created_at: ts
+      });
+    }
+    for (const term of leaseTerms) {
+      tx.objectStore('lease_rent_terms').delete(term.id);
+      tx.objectStore('audit_logs').put({
+        id: uuid(), table_name: 'lease_rent_terms', record_id: term.id, action: 'DELETE',
+        old_data: term, new_data: null, created_at: ts
+      });
+    }
+    await txDone(tx);
+    return { deletedInvoices: leaseInvs.length, deletedDeposits: leaseDeps.length };
   }
   async function getInvoiceBalances(leaseId = null, today = todayTaipei(), dbName = DB_NAME) {
     const [invoices, adjustments, payments, allocations, depositTxns] = await Promise.all([
@@ -2494,6 +2548,7 @@
         <div class="field"><label>約定押金</label><input id="fLeaseDep" type="number" value="70000" /></div>
       </div>`}
       <button id="btnSaveLease" class="btn">儲存租約</button>
+      ${existing ? '<button id="btnDeleteLease" class="btn danger" style="margin-top:10px;">刪除租約</button>' : ''}
     `);
     document.getElementById('btnSaveLease').onclick = async () => {
       try {
@@ -2552,6 +2607,42 @@
         closeModal(); await renderPropertiesSection(); await renderBillingSection(); await refreshStats();
       } catch (e) { alert('儲存失敗：' + e.message); }
     };
+    const btnDelLease = document.getElementById('btnDeleteLease');
+    if (btnDelLease && existing) {
+      btnDelLease.onclick = async () => {
+        try {
+          const [payments, deposits, depTxns, invoices] = await Promise.all([
+            getAll('rent_payments'),
+            getAll('deposits'),
+            getAll('deposit_transactions'),
+            getAll('rent_invoices')
+          ]);
+          const leasePayments = payments.filter((p) => p.lease_id === existing.id);
+          const depIds = new Set(deposits.filter((d) => d.lease_id === existing.id).map((d) => d.id));
+          const leaseDepTxns = depTxns.filter((t) => depIds.has(t.deposit_id));
+          if (leasePayments.length > 0 || leaseDepTxns.length > 0) {
+            const reasons = [];
+            if (leasePayments.length > 0) reasons.push(`收款紀錄 ${leasePayments.length} 筆`);
+            if (leaseDepTxns.length > 0) reasons.push(`押金異動紀錄 ${leaseDepTxns.length} 筆`);
+            alert(`無法刪除此租約！\n原因：已有${reasons.join('、')}。\n\n為保留帳務與稽核完整性，請改將租約狀態設為「已結束」。`);
+            return;
+          }
+          const unpaidInvs = invoices.filter((i) => i.lease_id === existing.id);
+          const msg = unpaidInvs.length > 0
+            ? `確定要刪除此租約嗎？\n\n此租約沒有任何收款或押金紀錄，刪除時會一併刪除 ${unpaidInvs.length} 筆尚未收款的帳單，且無法復原。`
+            : '確定要刪除此租約嗎？\n\n此租約沒有任何收款或押金紀錄，刪除後無法復原。';
+          if (!confirm(msg)) return;
+          const res = await deleteLease(existing.id);
+          closeModal();
+          await renderPropertiesSection();
+          await renderBillingSection();
+          await refreshStats();
+          alert(`已刪除租約${res.deletedInvoices > 0 ? `，並一併刪除 ${res.deletedInvoices} 筆尚未收款的帳單` : ''}。`);
+        } catch (e) {
+          alert('刪除失敗：' + (e && e.message ? e.message : String(e)));
+        }
+      };
+    }
   }
   window._editLease = async (id) => openLeaseModal(await getById('leases', id));
   document.getElementById('btnNewLease').addEventListener('click', () => openLeaseModal(null));
