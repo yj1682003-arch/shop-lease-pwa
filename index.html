@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.0.7 匯出還原強化版）</title>
+  <title>智慧店面租賃管理（v6.0.8 編輯租約強化版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.0.7</span>
+    <span class="ver-pill">v6.0.8</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -806,7 +806,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.0.7</span>
+          <span>版本</span><span>v6.0.8</span>
           <span>資料庫版本</span><span>v2</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -846,7 +846,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.0.7';
+  const APP_VERSION = 'v6.0.8';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 2;
@@ -2421,26 +2421,36 @@
 
   // 租約新增／編輯
   async function openLeaseModal(existing = null) {
-    const [props, tenants, allDeps] = await Promise.all([getAll('properties'), getAll('tenants'), getAll('deposits')]);
+    const [props, tenants, allDeps, allInvs, allPays] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('deposits'),
+      getAll('rent_invoices'), getAll('rent_payments')
+    ]);
     const depRec = existing ? allDeps.find((d) => d.lease_id === existing.id) : null;
+    const hasLinkedFinance = existing
+      ? (allInvs.some((i) => i.lease_id === existing.id && !i.voided_at && i.status !== 'void') ||
+         allPays.some((p) => p.lease_id === existing.id && !p.voided_at && p.status !== 'void'))
+      : false;
     const activeProps = props.filter((p) => !p.voided_at);
     const activeTenants = tenants.filter((t) => !t.voided_at);
     if (!existing && (!activeProps.length || !activeTenants.length)) {
       return alert('請先新增至少一筆「店面」與「租客」。');
     }
     openModal(existing ? '編輯租約' : '新增租約（自動建押金）', `
+      ${existing && hasLinkedFinance
+        ? '<div class="detail" style="margin-bottom:10px; padding:8px 10px; border-radius:10px; background:var(--warn-bg); color:var(--warn); font-weight:600;">此租約已有帳單或收款紀錄，為維持帳務一致性，店面、租客與起租日已鎖定。</div>'
+        : ''}
       <div class="field"><label>店面</label>
-        <select id="fLeaseProp" ${existing ? 'disabled' : ''}>
+        <select id="fLeaseProp" ${existing && hasLinkedFinance ? 'disabled' : ''}>
           ${activeProps.map((p) => `<option value="${p.id}" ${existing?.property_id === p.id ? 'selected' : ''}>${esc(p.code)} ${esc(p.name)}</option>`).join('')}
         </select>
       </div>
       <div class="field"><label>租客</label>
-        <select id="fLeaseTen" ${existing ? 'disabled' : ''}>
+        <select id="fLeaseTen" ${existing && hasLinkedFinance ? 'disabled' : ''}>
           ${activeTenants.map((t) => `<option value="${t.id}" ${existing?.tenant_id === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}
         </select>
       </div>
       <div class="grid-2">
-        <div class="field"><label>起租日</label><input id="fLeaseStart" type="date" value="${esc(existing?.start_date || todayTaipei())}" ${existing ? 'disabled' : ''} /></div>
+        <div class="field"><label>起租日</label><input id="fLeaseStart" type="date" value="${esc(existing?.start_date || todayTaipei())}" ${existing && hasLinkedFinance ? 'disabled' : ''} /></div>
         <div class="field"><label>到期日</label><input id="fLeaseEnd" type="date" value="${esc(existing?.end_date || addMonthsKeepDay(todayTaipei(), 12))}" /></div>
       </div>
       <div class="field"><label>起帳日（起帳日以前不產生帳單、不提醒）</label><input id="fLeaseBillingFrom" type="date" value="${esc(existing?.billing_from || existing?.start_date || todayTaipei())}" /></div>
@@ -2488,13 +2498,31 @@
     document.getElementById('btnSaveLease').onclick = async () => {
       try {
         if (existing) {
-          const bf = document.getElementById('fLeaseBillingFrom').value || existing.start_date;
+          const nextProp = hasLinkedFinance ? existing.property_id : document.getElementById('fLeaseProp').value;
+          const nextTen = hasLinkedFinance ? existing.tenant_id : document.getElementById('fLeaseTen').value;
+          const nextStart = hasLinkedFinance ? existing.start_date : document.getElementById('fLeaseStart').value;
+          const nextEnd = document.getElementById('fLeaseEnd').value;
+          const bf = document.getElementById('fLeaseBillingFrom').value || nextStart;
+          const nextStatus = document.getElementById('fLeaseStatus').value;
+          const activeStatuses = ['active', 'terminating', 'ended'];
+          if (activeStatuses.includes(nextStatus)) {
+            const otherLeases = (await getAll('leases')).filter((l) => l.id !== existing.id && l.property_id === nextProp && !l.voided_at && activeStatuses.includes(l.status));
+            for (const l of otherLeases) {
+              const lEnd = l.actual_end_date || l.end_date;
+              if (dateRangesOverlap(nextStart, nextEnd, l.start_date, lEnd)) {
+                throw new Error(`租期重疊：與既有租約（${toROC(l.start_date)} ～ ${toROC(lEnd)}）期間衝突，請調整起訖日期。`);
+              }
+            }
+          }
           await putWithAudit('leases', {
             ...existing,
-            end_date: document.getElementById('fLeaseEnd').value,
+            property_id: nextProp,
+            tenant_id: nextTen,
+            start_date: nextStart,
+            end_date: nextEnd,
             billing_from: bf,
             billing_day: Number(document.getElementById('fLeaseDay').value),
-            status: document.getElementById('fLeaseStatus').value,
+            status: nextStatus,
             possession_status: document.getElementById('fLeasePoss').value,
             moveout_status: document.getElementById('fLeaseMove').value,
             handover_status: document.getElementById('fLeaseHand').value
