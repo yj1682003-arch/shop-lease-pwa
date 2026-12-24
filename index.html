@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.0.10 租期押金更正版）</title>
+  <title>智慧店面租賃管理（v6.1.2 水電計費版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.0.10</span>
+    <span class="ver-pill">v6.1.2</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -666,9 +666,10 @@
 
   <!-- 租金帳單與收款 -->
   <section id="view-billing" class="view">
-    <div class="tabs" style="grid-template-columns: 1fr 1fr;">
+    <div class="tabs" style="grid-template-columns: repeat(3, 1fr);">
       <button class="tab-btn active" data-btab="invoices">租金帳單</button>
       <button class="tab-btn" data-btab="payments">收款紀錄與沖銷</button>
+      <button class="tab-btn" data-btab="utilities">水電費</button>
     </div>
 
     <div id="btab-invoices">
@@ -690,6 +691,36 @@
         <div class="detail">收款若有錯誤，請使用「<strong>沖銷</strong>」（保留稽核軌跡，不可直接刪除）。</div>
       </div>
       <div id="paymentsList"></div>
+    </div>
+
+    <div id="btab-utilities" style="display:none;">
+      <div class="card" style="padding:12px;">
+        <div class="detail" style="margin-bottom:8px;">
+          電費兩組（A01/A02、A03/A04）各自一張台電帳單；水費四間一組。<strong>房客轉帳給管理員</strong>，每間皆可產生明細圖片。
+        </div>
+        <div class="grid-2">
+          <button id="btnNewElecG1" class="btn sm" style="width:100%;">⚡ 電費第一組 (A01/A02)</button>
+          <button id="btnNewElecG2" class="btn sm" style="width:100%;">⚡ 電費第二組 (A03/A04)</button>
+        </div>
+        <button id="btnNewWater" class="btn secondary" style="margin-top:8px;">💧 新增水費帳單（四間一組）</button>
+      </div>
+      <div class="card" style="padding:10px 12px;">
+        <div style="font-weight:700; margin-bottom:4px;">電費第二組計算模式（切換不影響舊帳單）</div>
+        <div class="grid-2" style="align-items:center;">
+          <select id="selElecG2Mode" style="min-height:44px; padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:15px;">
+            <option value="deduct_a04">預設：A03 看私錶，A04 用扣的</option>
+            <option value="both_private">切換：A03、A04 皆看私錶（列差額）</option>
+          </select>
+          <button id="btnSaveElecG2Mode" class="btn secondary sm" style="width:100%; margin-top:0;">套用模式</button>
+        </div>
+      </div>
+      <div class="card" style="padding:10px 12px;">
+        <div class="kv">
+          <span>A01 累計水費貼補</span><span id="utilTotalSubsidy" style="color:var(--ok);">NT$ 0</span>
+          <span>空置店面房東負擔累計</span><span id="utilTotalOwnerBurden" style="color:var(--warn);">NT$ 0</span>
+        </div>
+      </div>
+      <div id="utilitiesList"></div>
     </div>
   </section>
 
@@ -806,8 +837,8 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.0.10</span>
-          <span>資料庫版本</span><span>v2</span>
+          <span>版本</span><span>v6.1.2</span>
+          <span>資料庫版本</span><span>v3</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
       </div>
@@ -846,10 +877,10 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.0.10';
+  const APP_VERSION = 'v6.1.2';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
-  const DB_VERSION = 2;
+  const DB_VERSION = 3;
 
   const _diagState = {
     open: { state: 'pending', label: '1. 資料庫開啟' },
@@ -921,7 +952,8 @@
     'rent_adjustments', 'rent_payments', 'payment_allocations', 'payment_refunds',
     'cases', 'events', 'maintenance_requests', 'inspections',
     'expenses', 'tasks', 'documents', 'document_blobs',
-    'notifications', 'audit_logs', 'meta'
+    'notifications', 'audit_logs', 'meta',
+    'utility_cycles', 'utility_charges', 'utility_payments'
   ];
 
   const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -1228,6 +1260,9 @@
               if (name === 'cases') store.createIndex('lease_id', 'lease_id');
               if (name === 'documents') store.createIndex('entity_id', 'entity_id');
               if (name === 'notifications') store.createIndex('dedupe_key', 'dedupe_key', { unique: true });
+              if (name === 'utility_cycles') store.createIndex('cycle_key', 'cycle_key', { unique: true });
+              if (name === 'utility_charges') { store.createIndex('cycle_id', 'cycle_id'); store.createIndex('lease_id', 'lease_id'); }
+              if (name === 'utility_payments') store.createIndex('charge_id', 'charge_id');
             }
           }
           if (dbName === DB_NAME) setDiagStep('upgrade', 'ok', 'v1→v2 完成');
@@ -1527,7 +1562,10 @@
         ['leases', '租約'],
         ['rent_invoices', '帳單'],
         ['rent_payments', '收款'],
-        ['payment_refunds', '退款']
+        ['payment_refunds', '退款'],
+        ['utility_cycles', '水電期別'],
+        ['utility_charges', '水電帳款'],
+        ['utility_payments', '水電收款']
       ];
       const actualCounts = {};
       const mismatches = [];
@@ -1652,23 +1690,26 @@
     return { lease, term, deposit };
   }
   async function deleteLease(leaseId, dbName = DB_NAME) {
-    const [lease, payments, deposits, depTxns, invoices, rentTerms] = await Promise.all([
+    const [lease, payments, deposits, depTxns, invoices, rentTerms, utilCharges] = await Promise.all([
       getById('leases', leaseId, dbName),
       getAll('rent_payments', dbName),
       getAll('deposits', dbName),
       getAll('deposit_transactions', dbName),
       getAll('rent_invoices', dbName),
-      getAll('lease_rent_terms', dbName)
+      getAll('lease_rent_terms', dbName),
+      getAll('utility_charges', dbName).catch(() => [])
     ]);
     if (!lease) throw new Error('找不到此租約。');
     const leasePayments = payments.filter((p) => p.lease_id === leaseId);
     const leaseDeps = deposits.filter((d) => d.lease_id === leaseId);
     const depIds = new Set(leaseDeps.map((d) => d.id));
     const leaseDepTxns = depTxns.filter((t) => depIds.has(t.deposit_id));
-    if (leasePayments.length > 0 || leaseDepTxns.length > 0) {
+    const leaseUtilCharges = utilCharges.filter((u) => u.lease_id === leaseId && !u.voided_at);
+    if (leasePayments.length > 0 || leaseDepTxns.length > 0 || leaseUtilCharges.length > 0) {
       const reasons = [];
       if (leasePayments.length > 0) reasons.push(`收款紀錄 ${leasePayments.length} 筆`);
       if (leaseDepTxns.length > 0) reasons.push(`押金異動紀錄 ${leaseDepTxns.length} 筆`);
+      if (leaseUtilCharges.length > 0) reasons.push(`水電帳款 ${leaseUtilCharges.length} 筆`);
       throw new Error(`無法刪除此租約，原因：已有${reasons.join('、')}。為保留帳務與稽核完整性，請改將租約狀態設為「已結束」。`);
     }
     const leaseInvs = invoices.filter((i) => i.lease_id === leaseId);
@@ -2226,7 +2267,10 @@
       document.querySelectorAll('[data-btab]').forEach((b) => b.classList.toggle('active', b === btn));
       document.getElementById('btab-invoices').style.display = t === 'invoices' ? 'block' : 'none';
       document.getElementById('btab-payments').style.display = t === 'payments' ? 'block' : 'none';
+      const bu = document.getElementById('btab-utilities');
+      if (bu) bu.style.display = t === 'utilities' ? 'block' : 'none';
       renderBillingSection();
+      if (t === 'utilities') renderUtilitiesSection();
     });
   });
 
@@ -2720,19 +2764,22 @@
     if (btnDelLease && existing) {
       btnDelLease.onclick = async () => {
         try {
-          const [payments, deposits, depTxns, invoices] = await Promise.all([
+          const [payments, deposits, depTxns, invoices, utilCharges] = await Promise.all([
             getAll('rent_payments'),
             getAll('deposits'),
             getAll('deposit_transactions'),
-            getAll('rent_invoices')
+            getAll('rent_invoices'),
+            getAll('utility_charges').catch(() => [])
           ]);
           const leasePayments = payments.filter((p) => p.lease_id === existing.id);
           const depIds = new Set(deposits.filter((d) => d.lease_id === existing.id).map((d) => d.id));
           const leaseDepTxns = depTxns.filter((t) => depIds.has(t.deposit_id));
-          if (leasePayments.length > 0 || leaseDepTxns.length > 0) {
+          const leaseUtilCharges = utilCharges.filter((u) => u.lease_id === existing.id && !u.voided_at);
+          if (leasePayments.length > 0 || leaseDepTxns.length > 0 || leaseUtilCharges.length > 0) {
             const reasons = [];
             if (leasePayments.length > 0) reasons.push(`收款紀錄 ${leasePayments.length} 筆`);
             if (leaseDepTxns.length > 0) reasons.push(`押金異動紀錄 ${leaseDepTxns.length} 筆`);
+            if (leaseUtilCharges.length > 0) reasons.push(`水電帳款 ${leaseUtilCharges.length} 筆`);
             alert(`無法刪除此租約！\n原因：已有${reasons.join('、')}。\n\n為保留帳務與稽核完整性，請改將租約狀態設為「已結束」。`);
             return;
           }
@@ -3447,6 +3494,7 @@
     await refreshStats();
     await renderPropertiesSection();
     await renderBillingSection();
+    if (typeof renderUtilitiesSection === 'function') await renderUtilitiesSection();
     await renderCalendarSection();
   }
 
@@ -3534,6 +3582,480 @@
     } finally {
       btnImport.disabled = false;
     }
+  });
+
+
+  /* =========================================================
+   * v6.1.2 水電計費模組（電費兩組、水費四間一組、收款與沖銷、明細圖）
+   * ========================================================= */
+  const UTIL_GROUP_LABEL = {
+    elec_g1: '電費第一組（A01／A02）',
+    elec_g2: '電費第二組（A03／A04）',
+    water: '水費（A01／A02／A03／A04）'
+  };
+
+  async function getElecG2Mode() {
+    return (await getMeta('elec_g2_mode', 'deduct_a04')) || 'deduct_a04';
+  }
+
+  async function getLastUtilityReading(groupKey) {
+    const cycles = (await getAll('utility_cycles')).filter((c) => c.group_key === groupKey && !c.voided_at);
+    if (!cycles.length) return null;
+    cycles.sort((a, b) => (b.period_end || b.period_start || '').localeCompare(a.period_end || a.period_start || ''));
+    return cycles[0];
+  }
+
+  function findActiveLeaseForUnit(code, leases, props, refDate) {
+    const prop = props.find((p) => !p.voided_at && (p.code || '').toUpperCase() === code.toUpperCase());
+    if (!prop) return { prop: null, lease: null };
+    const matched = leases.filter((l) =>
+      !l.voided_at &&
+      l.property_id === prop.id &&
+      ['active', 'terminating'].includes(l.status) &&
+      (!refDate || (l.start_date <= refDate && (l.actual_end_date || l.end_date) >= refDate))
+    );
+    return { prop, lease: matched[0] || null };
+  }
+
+  async function renderUtilitiesSection() {
+    const listEl = document.getElementById('utilitiesList');
+    if (!listEl) return;
+    const modeSel = document.getElementById('selElecG2Mode');
+    if (modeSel) modeSel.value = await getElecG2Mode();
+
+    const [cycles, charges, payments] = await Promise.all([
+      getAll('utility_cycles'),
+      getAll('utility_charges'),
+      getAll('utility_payments')
+    ]);
+    const activeCycles = cycles.filter((c) => !c.voided_at).sort((a, b) => (b.period_end || b.period_start || '').localeCompare(a.period_end || a.period_start || ''));
+    const activeCharges = charges.filter((c) => !c.voided_at);
+
+    const totalSubsidy = round2(activeCharges.reduce((s, c) => s + Number(c.subsidy_amount || 0), 0));
+    const totalOwnerBurden = round2(activeCharges.filter((c) => c.is_vacant).reduce((s, c) => s + Number(c.amount_due || 0), 0));
+    const subEl = document.getElementById('utilTotalSubsidy');
+    const ownEl = document.getElementById('utilTotalOwnerBurden');
+    if (subEl) subEl.textContent = fmtMoney(totalSubsidy);
+    if (ownEl) ownEl.textContent = fmtMoney(totalOwnerBurden);
+
+    if (!activeCycles.length) {
+      listEl.innerHTML = '<div class="empty-box"><strong>尚無水電帳單</strong><br/>請點上方按鈕新增電費第一組、電費第二組或水費帳單。</div>';
+      return;
+    }
+
+    listEl.innerHTML = activeCycles.map((cy) => {
+      const cyCharges = activeCharges.filter((c) => c.cycle_id === cy.id).sort((a, b) => (a.unit_code || '').localeCompare(b.unit_code || ''));
+      const totalPaidInCycle = cyCharges.reduce((s, ch) => {
+        const chPays = payments.filter((p) => p.charge_id === ch.id && p.status === 'confirmed' && !p.voided_at);
+        return s + chPays.reduce((ps, p) => ps + Number(p.amount || 0), 0);
+      }, 0);
+      const hasAnyPay = totalPaidInCycle > 0;
+      const diffLine = (cy.group_key === 'elec_g2' && cy.diff_info)
+        ? `<div class="detail" style="color:var(--warn); font-weight:600;">${esc(cy.diff_info)}</div>`
+        : '';
+
+      const chargeRows = cyCharges.map((ch) => {
+        const chPays = payments.filter((p) => p.charge_id === ch.id && !p.voided_at);
+        const paid = round2(chPays.filter((p) => p.status === 'confirmed').reduce((s, p) => s + Number(p.amount || 0), 0));
+        const bal = round2(Math.max(0, Number(ch.amount_due || 0) - paid));
+        const stBadge = ch.is_vacant
+          ? '<span class="pill-status st-vacant">房東負擔（空置）</span>'
+          : (bal <= 0 ? '<span class="pill-status st-paid">已繳清</span>' : (paid > 0 ? '<span class="pill-status st-partial">部分繳</span>' : '<span class="pill-status st-open">未繳</span>'));
+
+        return `
+          <div style="border-top:1px solid var(--border); padding-top:8px; margin-top:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong>${esc(ch.unit_code)}｜${ch.usage_kwh} 度｜應繳 ${fmtMoney(ch.amount_due)}</strong>
+              ${stBadge}
+            </div>
+            <div class="detail">
+              ${ch.raw_amount !== ch.amount_due ? `原始 ${fmtMoney(ch.raw_amount)} − 貼補 ${fmtMoney(ch.subsidy_amount || 0)} = 應繳 ${fmtMoney(ch.amount_due)}｜` : ''}
+              已收 ${fmtMoney(paid)}｜尚欠 <span style="color:${bal > 0 ? 'var(--bad)' : 'var(--ok)'}; font-weight:700;">${fmtMoney(bal)}</span>
+            </div>
+            <div class="item-actions" style="margin-top:6px;">
+              ${!ch.is_vacant && bal > 0 ? `<button class="btn sm" onclick="window._openUtilPayModal('${ch.id}')">登錄收款</button>` : ''}
+              ${chPays.length > 0 ? `<button class="btn secondary sm" onclick="window._openUtilPayHistoryModal('${ch.id}')">收款／沖銷</button>` : ''}
+              <button class="btn secondary sm" onclick="window._exportUtilDetailImage('${ch.id}')">明細圖片</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      return `
+        <div class="item-card">
+          <div class="item-head">
+            <div>
+              <div class="item-title">${esc(UTIL_GROUP_LABEL[cy.group_key] || cy.group_key)}</div>
+              <div class="detail">期間：${toROC(cy.period_start)} ～ ${toROC(cy.period_end)}｜期限：${toROC(cy.due_date)}</div>
+              <div class="detail">帳單總額：${fmtMoney(cy.bill_amount)}｜總度數：${cy.total_usage}｜單價：${cy.unit_price.toFixed(4)} 元/度</div>
+              ${diffLine}
+            </div>
+            ${!hasAnyPay ? `<button class="btn danger sm" style="min-height:38px; padding:4px 10px; font-size:14px;" onclick="window._deleteUtilCycle('${cy.id}')">刪除</button>` : ''}
+          </div>
+          ${chargeRows}
+        </div>`;
+    }).join('');
+  }
+
+  async function openUtilityEntryModal(groupKey) {
+    const [last, props, leases] = await Promise.all([
+      getLastUtilityReading(groupKey),
+      getAll('properties'),
+      getAll('leases')
+    ]);
+    const mode = groupKey === 'elec_g2' ? await getElecG2Mode() : 'default';
+    const isWater = groupKey === 'water';
+    const isG1 = groupKey === 'elec_g1';
+    const isG2 = groupKey === 'elec_g2';
+    const prevR = last && last.readings ? last.readings : {};
+
+    let meterFields = '';
+    if (isG1) {
+      meterFields = `
+        <div class="grid-2">
+          <div class="field"><label>A02 上期讀數</label><input id="uPrevA02" type="number" step="0.01" value="${esc(prevR.A02_curr ?? '')}" placeholder="首次手動輸入" /></div>
+          <div class="field"><label>A02 本期讀數</label><input id="uCurrA02" type="number" step="0.01" /></div>
+        </div>
+        <div class="field"><label><input id="uResetA02" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A02 本期換錶（可填新錶起始讀數）</label></div>`;
+    } else if (isG2) {
+      meterFields = `
+        <div class="detail" style="margin-bottom:8px; color:var(--primary); font-weight:600;">
+          目前模式：${mode === 'both_private' ? 'A03、A04 皆看私錶（公錶差額另列，不自動分攤）' : 'A03 看私錶、A04 用扣的（A04 私錶僅供參考）'}
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>A03 上期讀數</label><input id="uPrevA03" type="number" step="0.01" value="${esc(prevR.A03_curr ?? '')}" placeholder="首次手動輸入" /></div>
+          <div class="field"><label>A03 本期讀數</label><input id="uCurrA03" type="number" step="0.01" /></div>
+        </div>
+        <div class="field"><label><input id="uResetA03" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A03 本期換錶</label></div>
+        <div class="grid-2">
+          <div class="field"><label>A04 上期讀數（參考/私錶）</label><input id="uPrevA04" type="number" step="0.01" value="${esc(prevR.A04_curr ?? '')}" placeholder="選填" /></div>
+          <div class="field"><label>A04 本期讀數（參考/私錶）</label><input id="uCurrA04" type="number" step="0.01" placeholder="選填" /></div>
+        </div>
+        <div class="field"><label><input id="uResetA04" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A04 本期換錶</label></div>`;
+    } else {
+      meterFields = `
+        <div class="grid-2">
+          <div class="field"><label>A02 上期讀數</label><input id="uPrevA02" type="number" step="0.01" value="${esc(prevR.A02_curr ?? '')}" placeholder="首次手動輸入" /></div>
+          <div class="field"><label>A02 本期讀數</label><input id="uCurrA02" type="number" step="0.01" /></div>
+        </div>
+        <div class="field"><label><input id="uResetA02" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A02 本期換錶</label></div>
+        <div class="grid-2">
+          <div class="field"><label>A03 上期讀數</label><input id="uPrevA03" type="number" step="0.01" value="${esc(prevR.A03_curr ?? '')}" placeholder="首次手動輸入" /></div>
+          <div class="field"><label>A03 本期讀數</label><input id="uCurrA03" type="number" step="0.01" /></div>
+        </div>
+        <div class="field"><label><input id="uResetA03" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A03 本期換錶</label></div>
+        <div class="grid-2">
+          <div class="field"><label>A04 上期讀數</label><input id="uPrevA04" type="number" step="0.01" value="${esc(prevR.A04_curr ?? '')}" placeholder="首次手動輸入" /></div>
+          <div class="field"><label>A04 本期讀數</label><input id="uCurrA04" type="number" step="0.01" /></div>
+        </div>
+        <div class="field"><label><input id="uResetA04" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A04 本期換錶</label></div>
+        <div class="field"><label>房東貼補 A01 金額（預設 0，不可超過 A01 水費）</label><input id="uSubsidyA01" type="number" step="1" min="0" value="0" /></div>`;
+    }
+
+    openModal(`新增 ${UTIL_GROUP_LABEL[groupKey]}`, `
+      <div class="grid-2">
+        <div class="field"><label>期間開始</label><input id="uStart" type="date" value="${todayTaipei().slice(0,8)}01" /></div>
+        <div class="field"><label>期間結束</label><input id="uEnd" type="date" value="${todayTaipei()}" /></div>
+      </div>
+      <div class="field"><label>繳費期限</label><input id="uDue" type="date" value="${addDays(todayTaipei(), 14)}" /></div>
+      <div class="grid-2">
+        <div class="field"><label>${isWater ? '水費' : '台電'}帳單總額（元）</label><input id="uBillAmt" type="number" step="1" min="1" /></div>
+        <div class="field"><label>${isWater ? '總錶' : '公錶'}度數</label><input id="uTotalUsage" type="number" step="0.01" min="0.01" /></div>
+      </div>
+      ${meterFields}
+      <button id="btnUtilPreview" class="btn secondary">預覽計算結果</button>
+      <div id="uPreviewBox" style="display:none; margin-top:12px;" class="card"></div>
+      <button id="btnUtilSave" class="btn" style="display:none; margin-top:8px;">確認儲存水電帳單</button>
+    `);
+
+    let computedPayload = null;
+
+    const calculate = async () => {
+      const ps = document.getElementById('uStart').value;
+      const pe = document.getElementById('uEnd').value;
+      const due = document.getElementById('uDue').value;
+      const billAmt = Math.round(Number(document.getElementById('uBillAmt').value));
+      const totalUsage = round2(Number(document.getElementById('uTotalUsage').value));
+
+      if (!ps || !pe || !due) throw new Error('請填寫期間與繳費期限。');
+      if (pe < ps) throw new Error('結束日期不可早於開始日期。');
+      if (!Number.isFinite(billAmt) || billAmt <= 0) throw new Error('請輸入大於 0 的帳單金額。');
+      if (!Number.isFinite(totalUsage) || totalUsage <= 0) throw new Error('請輸入大於 0 的公錶／總錶度數。');
+
+      const cycleKey = `${groupKey}:${ps}:${pe}`;
+      const existingCycles = await getAll('utility_cycles');
+      if (existingCycles.some((c) => c.cycle_key === cycleKey && !c.voided_at)) {
+        throw new Error(`同組同期已存在（${ps} ～ ${pe}），不可重複新增。`);
+      }
+
+      const unitPrice = billAmt / totalUsage;
+      const readPair = (code, required = true) => {
+        const pRaw = document.getElementById(`uPrev${code}`)?.value ?? '';
+        const cRaw = document.getElementById(`uCurr${code}`)?.value ?? '';
+        const reset = Boolean(document.getElementById(`uReset${code}`)?.checked);
+        if (!required && (pRaw === '' || cRaw === '')) return null;
+        const prev = Number(pRaw);
+        const curr = Number(cRaw);
+        if (!Number.isFinite(prev) || !Number.isFinite(curr) || pRaw === '' || cRaw === '') {
+          throw new Error(`請填寫 ${code} 的上期與本期讀數。`);
+        }
+        if (!reset && curr < prev) {
+          throw new Error(`${code} 本期讀數（${curr}）小於上期讀數（${prev}）。若為換錶，請勾選「換錶」。`);
+        }
+        const usage = reset ? round2(curr) : round2(curr - prev);
+        if (usage < 0) throw new Error(`${code} 用量為負數（${usage}）。`);
+        return { prev, curr, usage, reset };
+      };
+
+      const rows = [];
+      let readings = {};
+      let diffInfo = '';
+
+      if (isG1) {
+        const a02 = readPair('A02', true);
+        const a02Amt = Math.round(a02.usage * unitPrice);
+        const a01Usage = round2(totalUsage - a02.usage);
+        if (a01Usage < 0) throw new Error(`扣算結果為負：A01 = ${totalUsage} - ${a02.usage} = ${a01Usage}`);
+        const a01Amt = billAmt - a02Amt;
+        if (a01Amt < 0) throw new Error(`扣算金額為負：A01 = ${billAmt} - ${a02Amt} = ${a01Amt}`);
+        readings = { A02_prev: a02.prev, A02_curr: a02.curr };
+        rows.push({ unit_code: 'A01', prev_reading: null, curr_reading: null, usage_kwh: a01Usage, raw_amount: a01Amt, subsidy_amount: 0, amount_due: a01Amt, note: '公錶扣除 A02' });
+        rows.push({ unit_code: 'A02', prev_reading: a02.prev, curr_reading: a02.curr, usage_kwh: a02.usage, raw_amount: a02Amt, subsidy_amount: 0, amount_due: a02Amt, note: a02.reset ? '看私錶（換錶）' : '看私錶' });
+      } else if (isG2) {
+        const a03 = readPair('A03', true);
+        const a04Opt = readPair('A04', mode === 'both_private');
+        const a03Amt = Math.round(a03.usage * unitPrice);
+        readings = { A03_prev: a03.prev, A03_curr: a03.curr, A04_prev: a04Opt ? a04Opt.prev : null, A04_curr: a04Opt ? a04Opt.curr : null };
+
+        if (mode === 'both_private') {
+          const a04Amt = Math.round(a04Opt.usage * unitPrice);
+          const sumUsage = round2(a03.usage + a04Opt.usage);
+          const diffUsage = round2(totalUsage - sumUsage);
+          const diffAmt = billAmt - (a03Amt + a04Amt);
+          diffInfo = `公錶差額：${diffUsage} 度 / ${fmtMoney(diffAmt)}（不自動分攤，由房東另行處理）`;
+          rows.push({ unit_code: 'A03', prev_reading: a03.prev, curr_reading: a03.curr, usage_kwh: a03.usage, raw_amount: a03Amt, subsidy_amount: 0, amount_due: a03Amt, note: '看私錶' });
+          rows.push({ unit_code: 'A04', prev_reading: a04Opt.prev, curr_reading: a04Opt.curr, usage_kwh: a04Opt.usage, raw_amount: a04Amt, subsidy_amount: 0, amount_due: a04Amt, note: '看私錶' });
+        } else {
+          const a04Usage = round2(totalUsage - a03.usage);
+          if (a04Usage < 0) throw new Error(`扣算結果為負：A04 = ${totalUsage} - ${a03.usage} = ${a04Usage}`);
+          const a04Amt = billAmt - a03Amt;
+          if (a04Amt < 0) throw new Error(`扣算金額為負：A04 = ${billAmt} - ${a03Amt} = ${a04Amt}`);
+          if (a04Opt) {
+            const refDiff = round2(a04Usage - a04Opt.usage);
+            diffInfo = `A04 私錶參考 ${a04Opt.usage} 度，與扣算差額 ${refDiff} 度（僅供參考）`;
+          }
+          rows.push({ unit_code: 'A03', prev_reading: a03.prev, curr_reading: a03.curr, usage_kwh: a03.usage, raw_amount: a03Amt, subsidy_amount: 0, amount_due: a03Amt, note: '看私錶' });
+          rows.push({ unit_code: 'A04', prev_reading: a04Opt ? a04Opt.prev : null, curr_reading: a04Opt ? a04Opt.curr : null, usage_kwh: a04Usage, raw_amount: a04Amt, subsidy_amount: 0, amount_due: a04Amt, note: '公錶扣除 A03' });
+        }
+      } else {
+        const a02 = readPair('A02', true);
+        const a03 = readPair('A03', true);
+        const a04 = readPair('A04', true);
+        const a02Amt = Math.round(a02.usage * unitPrice);
+        const a03Amt = Math.round(a03.usage * unitPrice);
+        const a04Amt = Math.round(a04.usage * unitPrice);
+        const a01Usage = round2(totalUsage - (a02.usage + a03.usage + a04.usage));
+        if (a01Usage < 0) throw new Error(`扣算結果為負：A01 = ${totalUsage} - ${round2(a02.usage + a03.usage + a04.usage)} = ${a01Usage}`);
+        const a01RawAmt = billAmt - (a02Amt + a03Amt + a04Amt);
+        if (a01RawAmt < 0) throw new Error(`扣算金額為負：A01 = ${billAmt} - ${a02Amt + a03Amt + a04Amt} = ${a01RawAmt}`);
+        const subsidy = Math.max(0, Math.round(Number(document.getElementById('uSubsidyA01')?.value || 0)));
+        if (subsidy > a01RawAmt) throw new Error(`貼補金額（${fmtMoney(subsidy)}）不可超過 A01 原始水費（${fmtMoney(a01RawAmt)}）。`);
+        readings = { A02_prev: a02.prev, A02_curr: a02.curr, A03_prev: a03.prev, A03_curr: a03.curr, A04_prev: a04.prev, A04_curr: a04.curr };
+        rows.push({ unit_code: 'A01', prev_reading: null, curr_reading: null, usage_kwh: a01Usage, raw_amount: a01RawAmt, subsidy_amount: subsidy, amount_due: a01RawAmt - subsidy, note: subsidy > 0 ? '總錶扣除（含貼補）' : '總錶扣除三間' });
+        rows.push({ unit_code: 'A02', prev_reading: a02.prev, curr_reading: a02.curr, usage_kwh: a02.usage, raw_amount: a02Amt, subsidy_amount: 0, amount_due: a02Amt, note: '看私錶' });
+        rows.push({ unit_code: 'A03', prev_reading: a03.prev, curr_reading: a03.curr, usage_kwh: a03.usage, raw_amount: a03Amt, subsidy_amount: 0, amount_due: a03Amt, note: '看私錶' });
+        rows.push({ unit_code: 'A04', prev_reading: a04.prev, curr_reading: a04.curr, usage_kwh: a04.usage, raw_amount: a04Amt, subsidy_amount: 0, amount_due: a04Amt, note: '看私錶' });
+      }
+
+      const enrichedRows = rows.map((r) => {
+        const { prop, lease } = findActiveLeaseForUnit(r.unit_code, leases, props, pe);
+        return {
+          ...r,
+          property_id: prop ? prop.id : null,
+          lease_id: lease ? lease.id : null,
+          is_vacant: !lease
+        };
+      });
+
+      return {
+        cycle: {
+          group_key: groupKey,
+          cycle_key: cycleKey,
+          period_start: ps,
+          period_end: pe,
+          due_date: due,
+          bill_amount: billAmt,
+          total_usage: totalUsage,
+          unit_price: unitPrice,
+          mode,
+          readings,
+          diff_info: diffInfo
+        },
+        charges: enrichedRows
+      };
+    };
+
+    document.getElementById('btnUtilPreview').onclick = async () => {
+      try {
+        computedPayload = await calculate();
+        const box = document.getElementById('uPreviewBox');
+        box.style.display = 'block';
+        box.innerHTML = `
+          <div style="font-weight:700; margin-bottom:6px;">計算預覽｜單價 ${computedPayload.cycle.unit_price.toFixed(4)} 元/度</div>
+          ${computedPayload.cycle.diff_info ? `<div class="detail" style="color:var(--warn); font-weight:600; margin-bottom:6px;">${esc(computedPayload.cycle.diff_info)}</div>` : ''}
+          ${computedPayload.charges.map((c) => `
+            <div class="row">
+              <div>
+                <strong>${esc(c.unit_code)}</strong>（${esc(c.note)}）${c.is_vacant ? ' <span class="pill-status st-vacant">房東負擔</span>' : ''}
+                <div class="detail">用量：${c.usage_kwh} 度${c.subsidy_amount > 0 ? `｜原始 ${fmtMoney(c.raw_amount)} − 貼補 ${fmtMoney(c.subsidy_amount)}` : ''}</div>
+              </div>
+              <div style="font-weight:700;">${fmtMoney(c.amount_due)}</div>
+            </div>`).join('')}
+        `;
+        document.getElementById('btnUtilSave').style.display = 'block';
+      } catch (e) {
+        alert('檢核未通過：' + e.message);
+      }
+    };
+
+    document.getElementById('btnUtilSave').onclick = async () => {
+      try {
+        if (!computedPayload) computedPayload = await calculate();
+        const savedCycle = await putWithAudit('utility_cycles', computedPayload.cycle, 'INSERT');
+        for (const ch of computedPayload.charges) {
+          await putWithAudit('utility_charges', {
+            ...ch,
+            cycle_id: savedCycle.id,
+            group_key: savedCycle.group_key,
+            period_start: savedCycle.period_start,
+            period_end: savedCycle.period_end,
+            due_date: savedCycle.due_date,
+            unit_price: savedCycle.unit_price
+          }, 'INSERT');
+        }
+        closeModal();
+        await renderUtilitiesSection();
+        alert('已儲存水電帳單！');
+      } catch (e) {
+        alert('儲存失敗：' + e.message);
+      }
+    };
+  }
+
+  window._deleteUtilCycle = async (cycleId) => {
+    const [cy, charges, payments] = await Promise.all([
+      getById('utility_cycles', cycleId),
+      getAll('utility_charges'),
+      getAll('utility_payments')
+    ]);
+    if (!cy) return;
+    const cyCharges = charges.filter((c) => c.cycle_id === cycleId && !c.voided_at);
+    const hasPay = cyCharges.some((ch) => payments.some((p) => p.charge_id === ch.id && p.status === 'confirmed' && !p.voided_at));
+    if (hasPay) return alert('已有收款紀錄，不可直接刪除。');
+    if (!confirm(`確定要刪除「${UTIL_GROUP_LABEL[cy.group_key] || cy.group_key}（${cy.period_start}～${cy.period_end}）」嗎？`)) return;
+    await putWithAudit('utility_cycles', { ...cy, voided_at: nowIso(), void_reason: '手動刪除未收款帳單' }, 'VOID', cy);
+    for (const ch of cyCharges) {
+      await putWithAudit('utility_charges', { ...ch, voided_at: nowIso(), void_reason: '隨期別刪除' }, 'VOID', ch);
+    }
+    await renderUtilitiesSection();
+  };
+
+  window._openUtilPayModal = async (chargeId) => {
+    const [ch, payments] = await Promise.all([getById('utility_charges', chargeId), getAll('utility_payments')]);
+    if (!ch || ch.voided_at) return alert('找不到此水電帳款。');
+    const paid = round2(payments.filter((p) => p.charge_id === chargeId && p.status === 'confirmed' && !p.voided_at).reduce((s, p) => s + Number(p.amount || 0), 0));
+    const bal = round2(Math.max(0, Number(ch.amount_due) - paid));
+    openModal(`登錄水電收款｜${ch.unit_code}`, `
+      <div class="detail" style="margin-bottom:10px;">應繳 ${fmtMoney(ch.amount_due)}｜已收 ${fmtMoney(paid)}｜尚欠 <strong>${fmtMoney(bal)}</strong>（房客轉帳給管理員）</div>
+      <div class="field"><label>收款日期</label><input id="upDate" type="date" value="${todayTaipei()}" /></div>
+      <div class="field"><label>收款金額</label><input id="upAmt" type="number" step="1" min="1" max="${bal}" value="${bal}" /></div>
+      <div class="field"><label>帳號末五碼（選填）</label><input id="upLast5" maxlength="5" placeholder="例：12345" /></div>
+      <button id="btnSaveUtilPay" class="btn">確認收款</button>
+    `);
+    document.getElementById('btnSaveUtilPay').onclick = async () => {
+      try {
+        const amt = Math.round(Number(document.getElementById('upAmt').value));
+        if (!amt || amt <= 0) throw new Error('請輸入大於 0 的金額。');
+        if (amt > bal) throw new Error(`金額不可超過尚欠餘額（${fmtMoney(bal)}）。`);
+        await putWithAudit('utility_payments', {
+          charge_id: chargeId,
+          paid_on: document.getElementById('upDate').value || todayTaipei(),
+          amount: amt,
+          last5: (document.getElementById('upLast5').value || '').trim(),
+          status: 'confirmed'
+        }, 'INSERT');
+        closeModal();
+        await renderUtilitiesSection();
+      } catch (e) {
+        alert('收款失敗：' + e.message);
+      }
+    };
+  };
+
+  window._openUtilPayHistoryModal = async (chargeId) => {
+    const payments = (await getAll('utility_payments')).filter((p) => p.charge_id === chargeId && !p.voided_at);
+    openModal('水電收款紀錄與沖銷', payments.length ? payments.map((p) => `
+      <div class="row">
+        <div>
+          <strong>${fmtMoney(p.amount)}</strong> ${p.status === 'void' ? '<span class="pill-status st-void">已沖銷</span>' : '<span class="pill-status st-paid">有效</span>'}
+          <div class="detail">日期：${toROC(p.paid_on)}${p.last5 ? `｜末五碼：${esc(p.last5)}` : ''}</div>
+          ${p.reversal_reason ? `<div class="detail" style="color:var(--bad);">沖銷原因：${esc(p.reversal_reason)}</div>` : ''}
+        </div>
+        ${p.status === 'confirmed' ? `<button class="btn danger sm" onclick="window._voidUtilPayment('${p.id}','${chargeId}')">沖銷</button>` : ''}
+      </div>`).join('') : '<div class="detail">尚無收款紀錄。</div>');
+  };
+
+  window._voidUtilPayment = async (payId, chargeId) => {
+    const reason = prompt('請輸入水電收款沖銷原因：');
+    if (reason === null) return;
+    if (!reason.trim()) return alert('沖銷原因必填。');
+    const p = await getById('utility_payments', payId);
+    await putWithAudit('utility_payments', { ...p, status: 'void', reversal_reason: reason.trim() }, 'VOID', p);
+    await window._openUtilPayHistoryModal(chargeId);
+    await renderUtilitiesSection();
+  };
+
+  window._exportUtilDetailImage = async (chargeId) => {
+    const [ch, cy] = await Promise.all([getById('utility_charges', chargeId), getById('utility_charges', chargeId).then((c) => c ? getById('utility_cycles', c.cycle_id) : null)]);
+    if (!ch || !cy) return alert('找不到水電明細。');
+    const canvas = document.createElement('canvas');
+    canvas.width = 720; canvas.height = 560;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 720, 560);
+    ctx.fillStyle = '#1e3a5f'; ctx.fillRect(0, 0, 720, 86);
+    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(`水電費用明細單（${ch.unit_code}）`, 36, 54);
+    ctx.fillStyle = '#1c2430'; ctx.font = '24px sans-serif';
+    const lines = [
+      `項目：${UTIL_GROUP_LABEL[ch.group_key] || ch.group_key}`,
+      `期間：${toROC(ch.period_start)} ～ ${toROC(ch.period_end)}`,
+      `讀數：${ch.prev_reading ?? '—'} → ${ch.curr_reading ?? '—'}`,
+      `度數：${ch.usage_kwh} 度`,
+      `單價：${Number(ch.unit_price).toFixed(4)} 元／度`,
+      `原始金額：${fmtMoney(ch.raw_amount)}`,
+      `房東貼補：${fmtMoney(ch.subsidy_amount || 0)}`,
+      `應繳金額：${fmtMoney(ch.amount_due)}`,
+      `繳費期限：${toROC(ch.due_date)}`,
+      `收款方式：房客轉帳給管理員`
+    ];
+    lines.forEach((line, idx) => { ctx.fillText(line, 40, 140 + idx * 38); });
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `水電明細_${ch.unit_code}_${ch.period_end}.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+
+  const _btnG1 = document.getElementById('btnNewElecG1');
+  if (_btnG1) _btnG1.addEventListener('click', () => openUtilityEntryModal('elec_g1'));
+  const _btnG2 = document.getElementById('btnNewElecG2');
+  if (_btnG2) _btnG2.addEventListener('click', () => openUtilityEntryModal('elec_g2'));
+  const _btnW = document.getElementById('btnNewWater');
+  if (_btnW) _btnW.addEventListener('click', () => openUtilityEntryModal('water'));
+  const _btnMode = document.getElementById('btnSaveElecG2Mode');
+  if (_btnMode) _btnMode.addEventListener('click', async () => {
+    const val = document.getElementById('selElecG2Mode').value;
+    await setMeta('elec_g2_mode', val);
+    alert('已更新第二組電費預設模式（不影響舊帳單）。');
   });
 
   (async () => {
