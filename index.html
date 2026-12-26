@@ -4394,9 +4394,7 @@
     });
 
     const askAndLogSent = async () => {
-      if (!confirm('已傳給房客了嗎？
-
-按「確定／是」才會新增「催租」事件並保存本次訊息全文。')) return;
+      if (!confirm('已傳給房客了嗎？\n\n按「確定／是」才會新增「催租」事件並保存本次訊息全文。')) return;
       const fullText = msgInput.value.trim();
       const occ = `${todayTaipei()}T${new Date().toTimeString().slice(0, 5)}`;
       await putWithAudit('events', {
