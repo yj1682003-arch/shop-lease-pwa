@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.1.5 催繳／總覽欠款／備份提醒版）</title>
+  <title>智慧店面租賃管理（v6.1.6 催繳／總覽欠款／備份提醒版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.1.5</span>
+    <span class="ver-pill">v6.1.6</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -851,7 +851,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.1.5</span>
+          <span>版本</span><span>v6.1.6</span>
           <span>資料庫版本</span><span>v3</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -891,7 +891,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.1.5';
+  const APP_VERSION = 'v6.1.6';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 3;
@@ -2996,8 +2996,8 @@
         <div class="field"><label>日期</label><input id="fDepDate" type="date" value="${todayTaipei()}" /></div>
       </div>
       <div class="field"><label>金額</label><input id="fDepAmt" type="number" placeholder="輸入金額" /></div>
-      <div class="field"><label>抵租帳單（僅押金抵租選用）</label>
-        <select id="fDepInv"><option value="">無</option>${openInvs.map((i) => `<option value="${i.id}">${i.period_month.slice(0,7)}（尚欠 ${fmtMoney(i.balance)}）</option>`).join('')}</select>
+      <div class="field" id="fDepInvWrap" style="display:none;"><label>抵租帳單（必選）</label>
+        <select id="fDepInv"><option value="">請選擇帳單</option>${openInvs.map((i) => `<option value="${i.id}">${i.period_month.slice(0,7)}（尚欠 ${fmtMoney(i.balance)}）</option>`).join('')}</select>
       </div>
       <div class="field"><label>備註</label><input id="fDepNote" /></div>
       <button id="btnAddDepTxn" class="btn">新增押金異動</button>
@@ -3019,6 +3019,16 @@
         </div>`;
       }).join('') : '<div class="detail">尚無異動紀錄</div>'}
     `);
+    // 只有「押金抵租」才顯示帳單欄位；只有一筆未繳時自動帶入
+    document.getElementById('fDepKind').onchange = (e) => {
+      const isOffset = e.target.value === 'offset_rent';
+      document.getElementById('fDepInvWrap').style.display = isOffset ? '' : 'none';
+      const sel = document.getElementById('fDepInv');
+      sel.value = isOffset && openInvs.length === 1 ? openInvs[0].id : '';
+      if (isOffset && openInvs.length === 1 && !document.getElementById('fDepAmt').value) {
+        document.getElementById('fDepAmt').value = Math.min(openInvs[0].balance, sum.balance);
+      }
+    };
     document.getElementById('btnAddDepTxn').onclick = async () => {
       try {
         const kind = document.getElementById('fDepKind').value;
@@ -3029,9 +3039,16 @@
           const ok = confirm(`提醒：實收押金將超過約定押金！\n\n約定押金：${fmtMoney(dep.agreed_amount)}\n目前實收：${fmtMoney(sum.received)}\n本次新增：${fmtMoney(amt)}\n合計實收：${fmtMoney(round2(sum.received + amt))}\n\n確定要繼續儲存嗎？`);
           if (!ok) return;
         }
+        const invoiceId = kind === 'offset_rent' ? document.getElementById('fDepInv').value : '';
+        if (kind === 'offset_rent') {
+          const inv = openInvs.find((i) => i.id === invoiceId);
+          if (!inv) throw new Error(openInvs.length ? '請選擇要抵的帳單' : '目前沒有未繳帳單可抵');
+          if (amt > inv.balance) throw new Error(`金額超過該帳單尚欠 ${fmtMoney(inv.balance)}`);
+        }
+        if (kind !== 'receive' && amt > sum.balance) throw new Error(`金額超過押金餘額 ${fmtMoney(sum.balance)}`);
         await putWithAudit('deposit_transactions', {
           deposit_id: depId,
-          invoice_id: document.getElementById('fDepInv').value || null,
+          invoice_id: invoiceId || null,
           kind,
           txn_date: txnDate,
           amount: amt,
@@ -4263,7 +4280,7 @@
   });
 
   /* =========================================================
-   * v6.1.5 逾期催繳訊息 & 總覽欠款明細 & 立即備份
+   * v6.1.6 逾期催繳訊息 & 總覽欠款明細 & 立即備份
    * ========================================================= */
   window._openArrearsDetail = async (scope = 'all') => {
     const today = todayTaipei();
@@ -4342,7 +4359,7 @@
     openModal(titleMap[scope] || '欠款明細', body);
   };
 
-  /* v6.1.5 退租結算單：只讀取資料、產生圖片，不寫入任何帳務 */
+  /* v6.1.6 退租結算單：只讀取資料、產生圖片，不寫入任何帳務 */
   window._openSettlement = async (leaseId) => {
     const [props, tenants, leases, deps, txns, invs, charges, upays] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'), getAll('deposits'), getAll('deposit_transactions'),
