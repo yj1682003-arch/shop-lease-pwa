@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.1.3 水電計費版）</title>
+  <title>智慧店面租賃管理（v6.1.4 催繳／總覽欠款／備份提醒版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,11 +606,12 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.1.3</span>
+    <span class="ver-pill">v6.1.4</span>
   </header>
 
   <div id="backupBanner" class="banner">
-    <div id="backupBannerText"></div>
+    <div id="backupBannerText" style="flex:1;"></div>
+    <button id="btnBannerBackupNow" class="btn sm" type="button" style="flex-shrink:0; background:var(--warn); color:#fff; border:none;">立即備份</button>
   </div>
 
   <!-- 總覽 -->
@@ -618,10 +619,23 @@
     <div id="kpiGrid" class="kpi-grid">
       <div class="kpi-card full"><span class="kpi-label">本月應收租金</span><span class="kpi-value" id="kpiMonthDue">NT$ 0</span></div>
       <div class="kpi-card"><span class="kpi-label">本月已收</span><span class="kpi-value ok" id="kpiMonthPaid">NT$ 0</span></div>
-      <div class="kpi-card"><span class="kpi-label">本月欠款</span><span class="kpi-value bad" id="kpiMonthBal">NT$ 0</span></div>
+      <div class="kpi-card" style="cursor:pointer;" onclick="window._openArrearsDetail('rent_month')"><span class="kpi-label">本月租金欠款（點看明細）</span><span class="kpi-value bad" id="kpiMonthBal">NT$ 0</span></div>
+      <div class="kpi-card" style="cursor:pointer;" onclick="window._openArrearsDetail('rent_all')"><span class="kpi-label">累計租金欠款（點看明細）</span><span class="kpi-value bad" id="kpiRentTotalBal">NT$ 0</span></div>
+      <div class="kpi-card" style="cursor:pointer;" onclick="window._openArrearsDetail('util_all')"><span class="kpi-label">累計水電欠款（點看明細）</span><span class="kpi-value warn" id="kpiUtilTotalBal">NT$ 0</span></div>
+      <div class="kpi-card full" style="cursor:pointer;" onclick="window._openArrearsDetail('all')"><span class="kpi-label">累計欠款合計（租金＋水電・點看明細）</span><span class="kpi-value bad" id="kpiAllTotalBal">NT$ 0</span></div>
       <div class="kpi-card"><span class="kpi-label">逾期筆數</span><span class="kpi-value bad" id="kpiOverdueCnt">0 筆</span></div>
       <div class="kpi-card"><span class="kpi-label">60 天內到期租約</span><span class="kpi-value warn" id="kpiExpiringCnt">0 件</span></div>
       <div class="kpi-card full"><span class="kpi-label">預收款餘額</span><span class="kpi-value ok" id="kpiCreditBalance">NT$ 0</span></div>
+      <div class="kpi-card full">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <span class="kpi-label">上次成功匯出 ZIP 備份</span>
+            <div id="kpiLastBackup" style="font-size:16px; font-weight:700; margin-top:2px;">尚未備份</div>
+            <div id="kpiBackupHint" class="detail" style="margin-top:2px;"></div>
+          </div>
+          <button id="btnDashBackupNow" class="btn sm" type="button" style="display:none; flex-shrink:0;">立即備份</button>
+        </div>
+      </div>
     </div>
 
     <div class="card">
@@ -837,7 +851,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.1.3</span>
+          <span>版本</span><span>v6.1.4</span>
           <span>資料庫版本</span><span>v3</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -877,7 +891,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.1.3';
+  const APP_VERSION = 'v6.1.4';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 3;
@@ -1601,28 +1615,104 @@
     return { overdue: diffDays >= days, daysSince: Math.floor(diffDays), last };
   }
 
+  async function getBackupStatus(days = 7) {
+    const last = await getMeta('last_backup_at', null);
+    const [rentPays, utilPays] = await Promise.all([
+      getAll('rent_payments').catch(() => []),
+      getAll('utility_payments').catch(() => [])
+    ]);
+    let lastTime = last ? new Date(last).getTime() : 0;
+    let diffDays = last ? Math.floor((Date.now() - lastTime) / (1000 * 60 * 60 * 24)) : null;
+    let overdue = !last || ((Date.now() - lastTime) / (1000 * 60 * 60 * 24)) >= days;
+
+    let hasNewPayment = false;
+    let newPayCount = 0;
+    if (last && lastTime > 0) {
+      const checkNew = (p) => {
+        if (!p || p.voided_at || p.status === 'void') return false;
+        const ts = p.created_at || p.updated_at;
+        return ts && new Date(ts).getTime() > lastTime;
+      };
+      const newRent = rentPays.filter(checkNew).length;
+      const newUtil = utilPays.filter(checkNew).length;
+      newPayCount = newRent + newUtil;
+      hasNewPayment = newPayCount > 0;
+    }
+    return { overdue, hasNewPayment, newPayCount, daysSince: diffDays, last, needRemind: overdue || hasNewPayment };
+  }
+
+  async function triggerImmediateZipBackup() {
+    const btnBanner = document.getElementById('btnBannerBackupNow');
+    const btnDash = document.getElementById('btnDashBackupNow');
+    if (btnBanner) btnBanner.disabled = true;
+    if (btnDash) btnDash.disabled = true;
+    try {
+      const { zipBlob, manifest } = await exportBackupZip();
+      const url = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `智慧店面備份_${todayTaipei().replace(/-/g, '')}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await refreshBackupBanner();
+      const ms = document.getElementById('manualStatus');
+      if (ms) ms.textContent = `已匯出 ZIP（${manifest.app_version}，含 ${manifest.files_count} 個附件）。`;
+    } catch (err) {
+      alert(`匯出備份失敗：${err && err.message ? err.message : String(err)}`);
+    } finally {
+      if (btnBanner) btnBanner.disabled = false;
+      if (btnDash) btnDash.disabled = false;
+    }
+  }
+
   async function refreshBackupBanner() {
-    const st = await isBackupOverdue(7);
+    const st = await getBackupStatus(7);
     const el = document.getElementById('backupBanner');
     const txt = document.getElementById('backupBannerText');
-    if (st.overdue) {
+    const reasons = [];
+    if (!st.last) reasons.push('尚未建立備份');
+    else if (st.overdue) reasons.push(`已超過 ${st.daysSince} 天未備份`);
+    if (st.hasNewPayment) reasons.push(`上次備份後有 ${st.newPayCount} 筆新收款`);
+
+    if (st.needRemind) {
       el.style.display = 'flex';
-      txt.textContent = st.last
-        ? `⚠️ 已超過 ${st.daysSince} 天未備份，請前往「更多 → 備份與還原」匯出。`
-        : '⚠️ 尚未建立備份，請前往「更多 → 備份與還原」匯出 ZIP。';
+      txt.textContent = `⚠️ ${reasons.join('，')}，建議立即匯出 ZIP。`;
     } else {
       el.style.display = 'none';
       txt.textContent = '';
+    }
+
+    const lastEl = document.getElementById('kpiLastBackup');
+    const hintEl = document.getElementById('kpiBackupHint');
+    const dashBtn = document.getElementById('btnDashBackupNow');
+    if (lastEl) {
+      if (st.last) {
+        const rocDate = toROC(st.last.slice(0, 10));
+        lastEl.textContent = `${rocDate}（${st.daysSince === 0 ? '今天' : st.daysSince + ' 天前'}）`;
+      } else {
+        lastEl.textContent = '尚未備份';
+      }
+    }
+    if (hintEl) {
+      hintEl.textContent = st.needRemind ? `提醒：${reasons.join('、')}` : '備份狀態正常';
+      hintEl.style.color = st.needRemind ? 'var(--warn)' : 'var(--ok)';
+    }
+    if (dashBtn) {
+      dashBtn.style.display = st.needRemind ? 'inline-flex' : 'none';
     }
   }
 
   window.refreshStats = refreshStats; async function refreshStats() {
     const today = todayTaipei();
     const curMonth = today.slice(0, 7);
-    const [props, tenants, leases, payments, balances, tasks, creditSummary] = await Promise.all([
+    const [props, tenants, leases, payments, balances, tasks, creditSummary, utilCharges, utilPayments] = await Promise.all([
       getAll('properties'), getAll('tenants'), getAll('leases'),
       getAll('rent_payments'), getInvoiceBalances(null, today), getAll('tasks'),
-      getCreditBalanceSummary(null)
+      getCreditBalanceSummary(null),
+      getAll('utility_charges').catch(() => []),
+      getAll('utility_payments').catch(() => [])
     ]);
 
     const propCnt = props.filter((x) => !x.voided_at).length;
@@ -1634,6 +1724,13 @@
     const monthDue = round2(monthInvs.reduce((s, b) => s + Number(b.amount_due || 0), 0));
     const monthPaid = round2(monthInvs.reduce((s, b) => s + Number(b.paid || 0), 0));
     const monthBal = round2(monthInvs.reduce((s, b) => s + Math.max(0, Number(b.balance || 0)), 0));
+    const rentTotalBal = round2(balances.filter((b) => !b.voided_at && b.status !== 'void').reduce((s, b) => s + Math.max(0, Number(b.balance || 0)), 0));
+    const utilTotalBal = round2(utilCharges.filter((ch) => !ch.voided_at && !ch.is_vacant).reduce((s, ch) => {
+      const paid = round2(utilPayments.filter((p) => p.charge_id === ch.id && p.status === 'confirmed' && !p.voided_at).reduce((ps, p) => ps + Number(p.amount || 0), 0));
+      return s + Math.max(0, Number(ch.amount_due || 0) - paid);
+    }, 0));
+    const allTotalBal = round2(rentTotalBal + utilTotalBal);
+
     const overdueCnt = balances.filter((b) => !b.voided_at && b.status === 'open' && b.display_status === 'overdue').length;
     const expiringCnt = leases.filter((l) => {
       if (l.voided_at || !['active', 'terminating'].includes(l.status)) return false;
@@ -1644,6 +1741,12 @@
     document.getElementById('kpiMonthDue').textContent = fmtMoney(monthDue);
     document.getElementById('kpiMonthPaid').textContent = fmtMoney(monthPaid);
     document.getElementById('kpiMonthBal').textContent = fmtMoney(monthBal);
+    const kpiRentTotalEl = document.getElementById('kpiRentTotalBal');
+    if (kpiRentTotalEl) kpiRentTotalEl.textContent = fmtMoney(rentTotalBal);
+    const kpiUtilTotalEl = document.getElementById('kpiUtilTotalBal');
+    if (kpiUtilTotalEl) kpiUtilTotalEl.textContent = fmtMoney(utilTotalBal);
+    const kpiAllTotalEl = document.getElementById('kpiAllTotalBal');
+    if (kpiAllTotalEl) kpiAllTotalEl.textContent = fmtMoney(allTotalBal);
     document.getElementById('kpiOverdueCnt').textContent = `${overdueCnt} 筆`;
     document.getElementById('kpiExpiringCnt').textContent = `${expiringCnt} 件`;
     const kpiCreditEl = document.getElementById('kpiCreditBalance');
@@ -2405,6 +2508,7 @@
           </div>
           <div class="item-actions">
             ${inv.balance > 0 && inv.status === 'open' ? `<button class="btn sm" onclick="window._openPaymentModal('${inv.lease_id}','${inv.id}',${inv.balance})">登記收款</button>` : ''}
+            ${inv.balance > 0 && inv.status === 'open' && inv.display_status === 'overdue' ? `<button class="btn danger sm" onclick="window._openCollectionMsgModal('${inv.id}')">催繳訊息</button>` : ''}
             <button class="btn secondary sm" onclick="window._openAdjustModal('${inv.id}','${inv.period_month.slice(0,7)}')">調整／減免</button>
           </div>
         </div>
@@ -3143,7 +3247,7 @@
       const p = l ? propMap.get(l.property_id) : null;
       const diff = daysBetween(today, inv.due_date);
       if (diff < 0) {
-        rems.push({ level: 'urgent', invoiceId: inv.id, title: `逾期 ${Math.abs(diff)} 天｜${p ? p.code : ''} ${inv.period_month.slice(0,7)} 租金`, detail: `尚欠 ${fmtMoney(inv.balance)}（到期日 ${toROC(inv.due_date)}）｜點此查看詳情`, sort: diff });
+        rems.push({ level: 'urgent', invoiceId: inv.id, isOverdue: true, title: `逾期 ${Math.abs(diff)} 天｜${p ? p.code : ''} ${inv.period_month.slice(0,7)} 租金`, detail: `尚欠 ${fmtMoney(inv.balance)}（到期日 ${toROC(inv.due_date)}）｜點此查看詳情`, sort: diff });
       } else if (diff <= 3) {
         rems.push({ level: 'warn', invoiceId: inv.id, title: `繳租提醒（${diff === 0 ? '今日' : diff + ' 天後'}）｜${p ? p.code : ''}`, detail: `應繳餘額 ${fmtMoney(inv.balance)}（到期日 ${toROC(inv.due_date)}）｜點此查看詳情`, sort: diff });
       }
@@ -3162,8 +3266,13 @@
     rems.sort((a, b) => a.sort - b.sort);
     document.getElementById('remindersList').innerHTML = rems.length ? rems.map((r) => `
       <div class="rem-card ${r.level}" ${r.invoiceId ? `style="cursor:pointer;" onclick="window._openInvoiceDetail('${r.invoiceId}')"` : ''}>
-        <div style="font-weight:700; font-size:15px;">${esc(r.title)}</div>
-        <div class="detail">${esc(r.detail)}</div>
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+          <div style="flex:1;">
+            <div style="font-weight:700; font-size:15px;">${esc(r.title)}</div>
+            <div class="detail">${esc(r.detail)}</div>
+          </div>
+          ${r.isOverdue && r.invoiceId ? `<button class="btn danger sm" type="button" style="flex-shrink:0;" onclick="event.stopPropagation(); window._openCollectionMsgModal('${r.invoiceId}')">催繳訊息</button>` : ''}
+        </div>
       </div>
     `).join('') : '<div class="empty-box"><strong>目前沒有提醒</strong><br/>新增租約或待辦後，繳租提醒與到期倒數會自動出現在這裡。</div>';
 
@@ -4151,6 +4260,191 @@
     await setMeta('elec_g2_mode', val);
     alert('已更新第二組電費預設模式（不影響舊帳單）。');
   });
+
+  /* =========================================================
+   * v6.1.4 逾期催繳訊息 & 總覽欠款明細 & 立即備份
+   * ========================================================= */
+  window._openArrearsDetail = async (scope = 'all') => {
+    const today = todayTaipei();
+    const curMonth = today.slice(0, 7);
+    const [props, tenants, leases, balances, utilCharges, utilPayments] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('leases'),
+      getInvoiceBalances(null, today),
+      getAll('utility_charges').catch(() => []),
+      getAll('utility_payments').catch(() => [])
+    ]);
+    const propMap = new Map(props.map((p) => [p.id, p]));
+    const tenantMap = new Map(tenants.map((t) => [t.id, t]));
+    const leaseMap = new Map(leases.map((l) => [l.id, l]));
+
+    const showRent = scope === 'rent_month' || scope === 'rent_all' || scope === 'all';
+    const showUtil = scope === 'util_all' || scope === 'all';
+    const titleMap = {
+      rent_month: '本月租金欠款明細',
+      rent_all: '累計租金欠款明細',
+      util_all: '累計水電欠款明細',
+      all: '累計欠款明細（租金＋水電）'
+    };
+
+    const rentRows = showRent ? balances.filter((b) => {
+      if (b.voided_at || b.status === 'void' || Number(b.balance || 0) <= 0) return false;
+      if (scope === 'rent_month') return (b.period_month || '').slice(0, 7) === curMonth;
+      return true;
+    }).sort((a, b) => a.due_date.localeCompare(b.due_date)) : [];
+
+    const utilRows = showUtil ? utilCharges.filter((ch) => !ch.voided_at && !ch.is_vacant).map((ch) => {
+      const paid = round2(utilPayments.filter((p) => p.charge_id === ch.id && p.status === 'confirmed' && !p.voided_at).reduce((s, p) => s + Number(p.amount || 0), 0));
+      const bal = round2(Math.max(0, Number(ch.amount_due || 0) - paid));
+      return { ...ch, paid, bal };
+    }).filter((ch) => ch.bal > 0).sort((a, b) => (a.due_date || '').localeCompare(b.due_date || '')) : [];
+
+    const rentSum = round2(rentRows.reduce((s, b) => s + Number(b.balance || 0), 0));
+    const utilSum = round2(utilRows.reduce((s, c) => s + Number(c.bal || 0), 0));
+
+    let body = `<div class="kv" style="margin-bottom:12px;">`;
+    if (showRent) body += `<span>${scope === 'rent_month' ? '本月租金欠款' : '累計租金欠款'}（${rentRows.length} 筆）</span><span style="color:var(--bad);">${fmtMoney(rentSum)}</span>`;
+    if (showUtil) body += `<span>累計水電欠款（${utilRows.length} 筆）</span><span style="color:var(--warn);">${fmtMoney(utilSum)}</span>`;
+    if (showRent && showUtil) body += `<span><strong>合計</strong></span><span style="color:var(--bad);"><strong>${fmtMoney(round2(rentSum + utilSum))}</strong></span>`;
+    body += `</div>`;
+
+    if (showRent) {
+      body += `<div style="font-weight:700; margin:8px 0 6px;">租金欠款</div>`;
+      body += rentRows.length ? rentRows.map((inv) => {
+        const l = leaseMap.get(inv.lease_id);
+        const p = l ? propMap.get(l.property_id) : null;
+        const t = l ? tenantMap.get(l.tenant_id) : null;
+        return `<div class="row">
+          <div>
+            <strong>${esc(p ? p.code : '')}｜${inv.period_month.slice(0, 7)} 租金</strong>
+            <div class="detail">${esc(t ? t.name : '')}｜到期日 ${toROC(inv.due_date)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:700; color:var(--bad);">${fmtMoney(inv.balance)}</div>
+            ${inv.display_status === 'overdue' ? `<button class="btn danger sm" style="min-height:36px; padding:4px 10px; font-size:14px; margin-top:4px;" onclick="window._openCollectionMsgModal('${inv.id}')">催繳訊息</button>` : ''}
+          </div>
+        </div>`;
+      }).join('') : '<div class="detail">目前沒有租金欠款。</div>';
+    }
+
+    if (showUtil) {
+      body += `<div style="font-weight:700; margin:12px 0 6px;">水電欠款</div>`;
+      body += utilRows.length ? utilRows.map((ch) => `
+        <div class="row">
+          <div>
+            <strong>${esc(ch.unit_code)}｜${esc(UTIL_GROUP_LABEL[ch.group_key] || ch.group_key)}</strong>
+            <div class="detail">期間 ${toROC(ch.period_start)} ～ ${toROC(ch.period_end)}｜期限 ${toROC(ch.due_date)}</div>
+          </div>
+          <div style="font-weight:700; color:var(--warn);">${fmtMoney(ch.bal)}</div>
+        </div>`).join('') : '<div class="detail">目前沒有水電欠款。</div>';
+    }
+
+    openModal(titleMap[scope] || '欠款明細', body);
+  };
+
+  window._openCollectionMsgModal = async (invoiceId) => {
+    const today = todayTaipei();
+    const [props, tenants, leases, balances] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('leases'), getInvoiceBalances(null, today)
+    ]);
+    const inv = balances.find((b) => b.id === invoiceId);
+    if (!inv || inv.voided_at || inv.status !== 'open' || Number(inv.balance || 0) <= 0) {
+      return alert('此帳單已繳清或無效，無需催繳。');
+    }
+    const l = leases.find((x) => x.id === inv.lease_id);
+    const p = l ? props.find((x) => x.id === l.property_id) : null;
+    const t = l ? tenants.find((x) => x.id === l.tenant_id) : null;
+
+    const tenantName = t ? t.name : '承租人';
+    const propLabel = p ? `${p.code} ${p.name}` : '承租店面';
+    const monthLabel = (inv.period_month || '').slice(0, 7);
+    const dueRoc = toROC(inv.due_date);
+    const defaultDeadline = addDays(today, 7);
+
+    const buildMsg = (deadlineISO) => {
+      return `${tenantName} 您好：
+
+提醒您，「${propLabel}」${monthLabel} 月份租金（原到期日 ${dueRoc}），目前尚欠 ${fmtMoney(inv.balance)}（已扣除已收及已抵扣金額）。
+
+再麻煩您於 ${toROC(deadlineISO)} 前完成繳款，如已匯款請告知帳號後五碼以便為您核對，謝謝您的配合。`;
+    };
+
+    openModal('逾期催繳訊息', `
+      <div class="detail" style="margin-bottom:8px;">
+        租客：<strong>${esc(tenantName)}</strong>｜店面：<strong>${esc(propLabel)}</strong><br/>
+        帳單月份：<strong>${esc(monthLabel)}</strong>｜原到期日：<strong>${dueRoc}</strong>｜尚欠：<strong>${fmtMoney(inv.balance)}</strong>
+      </div>
+      <div class="field">
+        <label>繳款期限（預設今天加 7 天，可修改）</label>
+        <input id="fColDeadline" type="date" value="${defaultDeadline}" />
+      </div>
+      <div class="field">
+        <label>催繳訊息內容（送出前可自由編輯）</label>
+        <textarea id="fColMsg" rows="7">${esc(buildMsg(defaultDeadline))}</textarea>
+      </div>
+      <div class="grid-2">
+        <button id="btnColCopy" class="btn" type="button">複製訊息</button>
+        <button id="btnColShare" class="btn secondary" type="button" style="margin-top:0;">分享訊息</button>
+      </div>
+    `);
+
+    const deadlineInput = document.getElementById('fColDeadline');
+    const msgInput = document.getElementById('fColMsg');
+    deadlineInput.addEventListener('change', () => {
+      if (deadlineInput.value) msgInput.value = buildMsg(deadlineInput.value);
+    });
+
+    const askAndLogSent = async () => {
+      if (!confirm('已傳給房客了嗎？
+
+按「確定／是」才會新增「催租」事件並保存本次訊息全文。')) return;
+      const fullText = msgInput.value.trim();
+      const occ = `${todayTaipei()}T${new Date().toTimeString().slice(0, 5)}`;
+      await putWithAudit('events', {
+        lease_id: inv.lease_id || null,
+        event_date: todayTaipei(),
+        occurred_at: occ,
+        category: '催租',
+        title: `催租訊息｜${p ? p.code : ''} ${monthLabel}（尚欠 ${fmtMoney(inv.balance)}）`,
+        detail: fullText
+      }, 'INSERT');
+      await renderCalendarSection();
+      alert('已新增「催租」事件並保存訊息全文。');
+    };
+
+    document.getElementById('btnColCopy').onclick = async () => {
+      const text = msgInput.value;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          msgInput.select();
+          document.execCommand('copy');
+        }
+        await askAndLogSent();
+      } catch (e) {
+        alert('複製失敗，請手動選取文字複製。');
+      }
+    };
+
+    document.getElementById('btnColShare').onclick = async () => {
+      const text = msgInput.value;
+      if (navigator.share) {
+        try {
+          await navigator.share({ title: `${propLabel} ${monthLabel} 租金提醒`, text });
+          await askAndLogSent();
+        } catch (err) {
+          if (err && err.name !== 'AbortError') alert('分享失敗，請改用「複製訊息」。');
+        }
+      } else {
+        alert('此裝置或瀏覽器不支援直接分享，請改用「複製訊息」。');
+      }
+    };
+  };
+
+  const _btnBannerBk = document.getElementById('btnBannerBackupNow');
+  if (_btnBannerBk) _btnBannerBk.addEventListener('click', () => triggerImmediateZipBackup());
+  const _btnDashBk = document.getElementById('btnDashBackupNow');
+  if (_btnDashBk) _btnDashBk.addEventListener('click', () => triggerImmediateZipBackup());
 
   (async () => {
     // 診斷橫幅按鈕綁定
