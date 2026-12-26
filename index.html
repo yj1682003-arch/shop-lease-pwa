@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.1.4 催繳／總覽欠款／備份提醒版）</title>
+  <title>智慧店面租賃管理（v6.1.5 催繳／總覽欠款／備份提醒版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.1.4</span>
+    <span class="ver-pill">v6.1.5</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -851,7 +851,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.1.4</span>
+          <span>版本</span><span>v6.1.5</span>
           <span>資料庫版本</span><span>v3</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -891,7 +891,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.1.4';
+  const APP_VERSION = 'v6.1.5';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 3;
@@ -1862,8 +1862,8 @@
       const adj = adjustments.filter((a) => a.invoice_id === inv.id && a.status === 'approved' && !a.voided_at).reduce((s, a) => s + Number(a.amount), 0);
       const amount_due = round2(Number(inv.amount) + adj);
       const paySum = allocations.filter((pa) => pa.invoice_id === inv.id && !pa.voided_at && confirmedIds.has(pa.payment_id)).reduce((s, pa) => s + Number(pa.amount), 0);
-      const depSum = depositTxns.filter((d) => d.invoice_id === inv.id && !d.voided_at).reduce((s, d) => s + Number(d.amount), 0);
-      const paid = round2(paySum - depSum);
+      const depSum = depositTxns.filter((d) => d.invoice_id === inv.id && d.kind === 'offset_rent' && !d.voided_at).reduce((s, d) => s + Number(d.amount), 0);
+      const paid = round2(paySum + depSum);
       const balance = round2(amount_due - paid);
       let display_status = 'open';
       if (inv.status === 'void' || inv.voided_at) display_status = 'void';
@@ -2469,6 +2469,7 @@
           <div class="item-actions">
             <button class="btn secondary sm" onclick="window._editLease('${l.id}')">租約詳情／五種狀態</button>
             ${dep ? `<button class="btn secondary sm" onclick="window._manageDeposit('${dep.id}','${l.id}')">押金明細</button>` : ''}
+            <button class="btn secondary sm" onclick="window._openSettlement('${l.id}')">退租結算單</button>
           </div>
         </div>
       `;
@@ -4262,7 +4263,7 @@
   });
 
   /* =========================================================
-   * v6.1.4 逾期催繳訊息 & 總覽欠款明細 & 立即備份
+   * v6.1.5 逾期催繳訊息 & 總覽欠款明細 & 立即備份
    * ========================================================= */
   window._openArrearsDetail = async (scope = 'all') => {
     const today = todayTaipei();
@@ -4339,6 +4340,92 @@
     }
 
     openModal(titleMap[scope] || '欠款明細', body);
+  };
+
+  /* v6.1.5 退租結算單：只讀取資料、產生圖片，不寫入任何帳務 */
+  window._openSettlement = async (leaseId) => {
+    const [props, tenants, leases, deps, txns, invs, charges, upays] = await Promise.all([
+      getAll('properties'), getAll('tenants'), getAll('leases'), getAll('deposits'), getAll('deposit_transactions'),
+      getInvoiceBalances(leaseId), getAll('utility_charges'), getAll('utility_payments')
+    ]);
+    const l = leases.find((x) => x.id === leaseId);
+    const p = props.find((x) => x.id === l.property_id) || {};
+    const t = tenants.find((x) => x.id === l.tenant_id) || {};
+    const depIds = deps.filter((d) => d.lease_id === leaseId && !d.voided_at).map((d) => d.id);
+    const live = txns.filter((x) => depIds.includes(x.deposit_id) && !x.voided_at);
+    const sum = computeDepositSummary(live);
+    const items = [];
+    invs.filter((i) => !i.voided_at && i.status !== 'void' && i.balance > 0).sort((a, b) => a.due_date.localeCompare(b.due_date))
+      .forEach((i) => items.push({ label: `租金 ${i.period_month.slice(0, 7)}（到期 ${toROC(i.due_date)}）`, amount: i.balance }));
+    charges.filter((c) => c.lease_id === leaseId && !c.voided_at && !c.is_vacant).forEach((c) => {
+      const paid = upays.filter((u) => u.charge_id === c.id && u.status === 'confirmed' && !u.voided_at).reduce((n, u) => n + Number(u.amount || 0), 0);
+      const bal = round2(Number(c.amount_due || 0) - paid);
+      const kind = String(c.group_key || '').toLowerCase().includes('water') ? '水費' : '電費';
+      if (bal > 0) items.push({ label: `${kind} ${toROC(c.period_start)}～${toROC(c.period_end)}`, amount: bal });
+    });
+    openModal(`退租結算單｜${p.code || ''}`, `
+      <div class="detail">押金實收 ${fmtMoney(sum.received)}，已抵扣／退還 ${fmtMoney(sum.used)}，目前餘額 <strong>${fmtMoney(sum.balance)}</strong></div>
+      <label>結算日</label><input id="stDate" type="date" value="${todayTaipei()}" />
+      <label>未繳款項（打勾的才列入）</label>
+      ${items.map((x, i) => `<div style="display:flex; gap:8px; align-items:center; margin:6px 0;"><input type="checkbox" class="stItem" data-i="${i}" checked style="width:22px; height:22px; flex:none;" /><span style="flex:1;">${esc(x.label)}</span><strong>${fmtMoney(x.amount)}</strong></div>`).join('') || '<div class="detail">目前沒有未繳帳單</div>'}
+      <div class="detail">最後一期租金、水電要先建立帳單，才會列在這裡。</div>
+      <label>其他扣款（清除、修繕等；已在押金明細扣過的不要再填）</label>
+      ${[0, 1, 2].map(() => '<div style="display:flex; gap:8px; margin-bottom:6px;"><input class="stName" placeholder="項目" style="flex:2; min-width:0;" /><input class="stAmt" type="number" min="0" inputmode="numeric" placeholder="金額" style="flex:1; min-width:0;" /></div>').join('')}
+      <div id="stResult" style="font-weight:700; font-size:18px; margin:10px 0;"></div>
+      <button id="stMake" class="btn" type="button">產生結算單圖片</button>
+      <div id="stPreview"></div>
+    `);
+    const collect = () => {
+      const picked = [...document.querySelectorAll('.stItem')].filter((c) => c.checked).map((c) => items[c.dataset.i]);
+      const amts = [...document.querySelectorAll('.stAmt')];
+      [...document.querySelectorAll('.stName')].forEach((n, i) => {
+        const a = round2(Number(amts[i].value));
+        if (a > 0) picked.push({ label: n.value.trim() || '其他扣款', amount: a });
+      });
+      const total = round2(picked.reduce((n, x) => n + x.amount, 0));
+      return { picked, total, net: round2(sum.balance - total) };
+    };
+    const netText = (n) => n >= 0 ? `應退還房客 ${fmtMoney(n)}` : `房客應補繳 ${fmtMoney(-n)}`;
+    const refresh = () => {
+      document.getElementById('stResult').textContent = netText(collect().net);
+      document.getElementById('stPreview').innerHTML = '';
+    };
+    document.getElementById('modalBody').querySelectorAll('input').forEach((el) => el.addEventListener('input', refresh));
+    refresh();
+    document.getElementById('stMake').onclick = async () => {
+      const r = collect();
+      const rows = [['承租人', t.name || ''], ['店面', `${p.code || ''} ${p.name || ''}`], ['租期', `${toROC(l.start_date)}～${toROC(l.end_date)}`],
+        ['結算日', toROC(document.getElementById('stDate').value || todayTaipei())], null,
+        ['押金實收', fmtMoney(sum.received)]];
+      live.filter((x) => x.kind !== 'receive').forEach((x) => rows.push([`已${DEP_KIND_LABEL[x.kind] || x.kind}`, `−${fmtMoney(x.amount)}`]));
+      rows.push(['押金餘額', fmtMoney(sum.balance)], null);
+      r.picked.forEach((x) => rows.push([x.label, `−${fmtMoney(x.amount)}`]));
+      rows.push(['本次扣款合計', fmtMoney(r.total)], null);
+      const c = document.createElement('canvas');
+      c.width = 760; c.height = 230 + rows.length * 40;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#1e3a5f'; g.fillRect(0, 0, c.width, 86);
+      g.fillStyle = '#fff'; g.font = 'bold 30px sans-serif'; g.fillText('退租結算單', 36, 54);
+      g.fillStyle = '#1c2430'; g.font = '22px sans-serif';
+      let y = 130;
+      rows.forEach((row) => {
+        if (!row) { g.fillRect(36, y - 24, 688, 1); y += 16; return; }
+        const w = g.measureText(row[1]).width;
+        g.fillText(row[0], 36, y, 660 - w); g.fillText(row[1], 724 - w, y); y += 40;
+      });
+      g.font = 'bold 30px sans-serif'; g.fillText(netText(r.net), 36, y + 16);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+      const name = `退租結算_${p.code || ''}_${document.getElementById('stDate').value}.png`;
+      const url = URL.createObjectURL(blob);
+      const file = new File([blob], name, { type: 'image/png' });
+      const canShare = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [file] }));
+      const box = document.getElementById('stPreview');
+      box.innerHTML = `<img src="${url}" alt="退租結算單" style="width:100%; margin:12px 0; border:1px solid var(--border);" />
+        ${canShare ? '<button id="stShare" class="btn" type="button">分享</button>' : ''}
+        <a class="btn secondary" href="${url}" download="${esc(name)}" style="display:block; text-align:center; text-decoration:none;">下載</a>`;
+      if (canShare) document.getElementById('stShare').onclick = () => navigator.share({ files: [file], title: name }).catch((e) => { if (e.name !== 'AbortError') alert('分享失敗，請改用「下載」。'); });
+    };
   };
 
   window._openCollectionMsgModal = async (invoiceId) => {
