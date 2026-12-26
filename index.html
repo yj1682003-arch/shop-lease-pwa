@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#1e3a5f" />
-  <title>智慧店面租賃管理（v6.1.2 水電計費版）</title>
+  <title>智慧店面租賃管理（v6.1.3 水電計費版）</title>
   <style>
     :root {
       --bg: #f5f6f8;
@@ -594,7 +594,7 @@
       <button type="button" id="btnCloseDiagErr">關閉</button>
     </div>
   </div>
-  <div id="diagBootBar" class="diag-boot-bar">
+  <div id="diagBootBar" class="diag-boot-bar" style="display:none;">
     <div id="diagBootSummary" style="font-weight:700;">啟動診斷：準備中…</div>
     <div class="diag-steps">
       <div id="diagStep-open" class="diag-step pending">1. 資料庫開啟：等待中</div>
@@ -606,7 +606,7 @@
   </div>
   <header>
     <h1 id="pageTitle">總覽</h1>
-    <span class="ver-pill">v6.1.2</span>
+    <span class="ver-pill">v6.1.3</span>
   </header>
 
   <div id="backupBanner" class="banner">
@@ -837,7 +837,7 @@
       <div class="card">
         <div style="font-weight:700; font-size:18px; margin-bottom:8px;">關於本程式</div>
         <div class="kv">
-          <span>版本</span><span>v6.1.2</span>
+          <span>版本</span><span>v6.1.3</span>
           <span>資料庫版本</span><span>v3</span>
           <span>時區</span><span>Asia/Taipei (UTC+8)</span>
         </div>
@@ -877,7 +877,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v6.1.2';
+  const APP_VERSION = 'v6.1.3';
   const DB_NAME = 'smart_shop_lease_db';
   const TEST_DB_NAME = 'smart_shop_lease_test_db';
   const DB_VERSION = 3;
@@ -902,8 +902,10 @@
       el.className = `diag-step ${status}`;
       el.textContent = `${st.label}：${statusText}${detail ? '（' + detail + '）' : ''}`;
     }
+    const bootBar = document.getElementById('diagBootBar');
     if (status === 'fail' || status === 'timeout') {
       _diagState.stopped = true;
+      if (bootBar) bootBar.style.display = 'block';
       if (sum) sum.textContent = `啟動診斷：停在「${st.label}」${statusText}`;
       if (reasonEl) {
         reasonEl.style.display = 'block';
@@ -912,6 +914,7 @@
     } else if (!_diagState.stopped && sum) {
       const doneCnt = ['open', 'upgrade', 'bind', 'render'].filter((k) => _diagState[k].state === 'ok').length;
       sum.textContent = doneCnt === 4 ? '啟動診斷：4 步驟皆完成' : `啟動診斷：已完成 ${doneCnt} / 4 步驟`;
+      if (doneCnt === 4 && bootBar) bootBar.style.display = 'none';
     }
   }
 
@@ -958,6 +961,7 @@
 
   const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
   const fmtMoney = (n) => `NT$ ${Math.round(Number(n) || 0).toLocaleString('zh-TW')}`;
+  const sortByCode = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-Hant', { numeric: true, sensitivity: 'base' });
   const nowIso = () => new Date().toISOString();
 
   function todayTaipei() {
@@ -2298,7 +2302,7 @@
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
 
     // 店面清單
-    const activeProps = props.filter((p) => !p.voided_at);
+    const activeProps = props.filter((p) => !p.voided_at).sort((a, b) => sortByCode(a.code, b.code));
     document.getElementById('propertiesList').innerHTML = activeProps.length ? activeProps.map((p) => `
       <div class="item-card">
         <div class="item-head">
@@ -2334,7 +2338,7 @@
     `).join('') : '<div class="empty-box"><strong>開始使用步驟 2／3</strong><br/>點上方「＋ 新增租客」填寫承租人或公司資料。</div>';
 
     // 租約與押金清單
-    const activeLeases = leases.filter((l) => !l.voided_at);
+    const activeLeases = leases.filter((l) => !l.voided_at).sort((a, b) => sortByCode(propMap.get(a.property_id)?.code, propMap.get(b.property_id)?.code));
     document.getElementById('leasesList').innerHTML = activeLeases.length ? activeLeases.map((l) => {
       const p = propMap.get(l.property_id);
       const t = tenantMap.get(l.tenant_id);
@@ -2535,7 +2539,7 @@
       ? (allInvs.some((i) => i.lease_id === existing.id && !i.voided_at && i.status !== 'void') ||
          allPays.some((p) => p.lease_id === existing.id && !p.voided_at && p.status !== 'void'))
       : false;
-    const activeProps = props.filter((p) => !p.voided_at);
+    const activeProps = props.filter((p) => !p.voided_at).sort((a, b) => sortByCode(a.code, b.code));
     const activeTenants = tenants.filter((t) => !t.voided_at);
     if (!existing && (!activeProps.length || !activeTenants.length)) {
       return alert('請先新增至少一筆「店面」與「租客」。');
@@ -2976,7 +2980,7 @@
     const [leases, props, tenants] = await Promise.all([getAll('leases'), getAll('properties'), getAll('tenants')]);
     const propMap = new Map(props.map((p) => [p.id, p]));
     const tenantMap = new Map(tenants.map((t) => [t.id, t]));
-    const activeLeases = leases.filter((l) => !l.voided_at);
+    const activeLeases = leases.filter((l) => !l.voided_at).sort((a, b) => sortByCode(propMap.get(a.property_id)?.code, propMap.get(b.property_id)?.code));
     if (!activeLeases.length) return alert('尚無租約，請先建立租約。');
     openModal(periodLabel ? `登記收款｜${periodLabel} 期` : '新增收款（自動沖抵最早未繳帳單）', `
       ${periodLabel ? `<div class="card" style="padding:8px 12px; margin-bottom:10px; background:var(--ok-bg); color:var(--ok); font-size:14px;">已自動帶入期別：<strong>${esc(periodLabel)}</strong></div>` : ''}
@@ -3257,7 +3261,7 @@
     const defaultOcc = existing?.occurred_at || `${existing?.event_date || todayTaipei()}T09:00`;
     openModal(existing ? '編輯事件紀錄（修改保留稽核軌跡）' : '新增事件紀錄', `
       <div class="field"><label>關聯租約（選填）</label>
-        <select id="fEvLease"><option value="">無</option>${leases.filter(l => !l.voided_at).map(l => `<option value="${l.id}" ${existing?.lease_id === l.id ? 'selected' : ''}>${esc(propMap.get(l.property_id)?.code || '')} ${toROC(l.start_date)}</option>`).join('')}</select>
+        <select id="fEvLease"><option value="">無</option>${leases.filter(l => !l.voided_at).sort((a, b) => sortByCode(propMap.get(a.property_id)?.code, propMap.get(b.property_id)?.code)).map(l => `<option value="${l.id}" ${existing?.lease_id === l.id ? 'selected' : ''}>${esc(propMap.get(l.property_id)?.code || '')} ${toROC(l.start_date)}</option>`).join('')}</select>
       </div>
       <div class="grid-2">
         <div class="field"><label>發生時間</label><input id="fEvOccurred" type="datetime-local" value="${esc(defaultOcc)}" /></div>
@@ -3305,7 +3309,7 @@
     const propMap = new Map(props.map((p) => [p.id, p]));
     openModal('新增案件', `
       <div class="field"><label>關聯租約（選填）</label>
-        <select id="fCsLease"><option value="">無</option>${leases.filter(l => !l.voided_at).map(l => `<option value="${l.id}">${esc(propMap.get(l.property_id)?.code || '')}</option>`).join('')}</select>
+        <select id="fCsLease"><option value="">無</option>${leases.filter(l => !l.voided_at).sort((a, b) => sortByCode(propMap.get(a.property_id)?.code, propMap.get(b.property_id)?.code)).map(l => `<option value="${l.id}">${esc(propMap.get(l.property_id)?.code || '')}</option>`).join('')}</select>
       </div>
       <div class="field"><label>案件名稱（必填）</label><input id="fCsTitle" placeholder="例：招牌漏水修繕爭議" /></div>
       <div class="field"><label>類型</label>
@@ -3586,7 +3590,7 @@
 
 
   /* =========================================================
-   * v6.1.2 水電計費模組（電費兩組、水費四間一組、收款與沖銷、明細圖）
+   * v6.1.3 水電計費模組（電費兩組、水費四間一組、收款與沖銷、明細圖）
    * ========================================================= */
   const UTIL_GROUP_LABEL = {
     elec_g1: '電費第一組（A01／A02）',
@@ -3713,7 +3717,7 @@
       meterFields = `
         <div class="grid-2">
           <div class="field"><label>A02 上期讀數</label><input id="uPrevA02" type="number" step="0.01" value="${esc(prevR.A02_curr ?? '')}" placeholder="首次手動輸入" /></div>
-          <div class="field"><label>A02 本期讀數</label><input id="uCurrA02" type="number" step="0.01" /></div>
+          <div class="field"><label>A02 本期讀數（填私錶本期讀數）</label><input id="uCurrA02" type="number" step="0.01" /></div>
         </div>
         <div class="field"><label><input id="uResetA02" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A02 本期換錶（可填新錶起始讀數）</label></div>`;
     } else if (isG2) {
@@ -3723,29 +3727,29 @@
         </div>
         <div class="grid-2">
           <div class="field"><label>A03 上期讀數</label><input id="uPrevA03" type="number" step="0.01" value="${esc(prevR.A03_curr ?? '')}" placeholder="首次手動輸入" /></div>
-          <div class="field"><label>A03 本期讀數</label><input id="uCurrA03" type="number" step="0.01" /></div>
+          <div class="field"><label>A03 本期讀數（填私錶本期讀數）</label><input id="uCurrA03" type="number" step="0.01" /></div>
         </div>
         <div class="field"><label><input id="uResetA03" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A03 本期換錶</label></div>
         <div class="grid-2">
           <div class="field"><label>A04 上期讀數（參考/私錶）</label><input id="uPrevA04" type="number" step="0.01" value="${esc(prevR.A04_curr ?? '')}" placeholder="選填" /></div>
-          <div class="field"><label>A04 本期讀數（參考/私錶）</label><input id="uCurrA04" type="number" step="0.01" placeholder="選填" /></div>
+          <div class="field"><label>A04 本期讀數（填私錶本期讀數，選填）</label><input id="uCurrA04" type="number" step="0.01" placeholder="選填" /></div>
         </div>
         <div class="field"><label><input id="uResetA04" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A04 本期換錶</label></div>`;
     } else {
       meterFields = `
         <div class="grid-2">
           <div class="field"><label>A02 上期讀數</label><input id="uPrevA02" type="number" step="0.01" value="${esc(prevR.A02_curr ?? '')}" placeholder="首次手動輸入" /></div>
-          <div class="field"><label>A02 本期讀數</label><input id="uCurrA02" type="number" step="0.01" /></div>
+          <div class="field"><label>A02 本期讀數（填私錶本期讀數）</label><input id="uCurrA02" type="number" step="0.01" /></div>
         </div>
         <div class="field"><label><input id="uResetA02" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A02 本期換錶</label></div>
         <div class="grid-2">
           <div class="field"><label>A03 上期讀數</label><input id="uPrevA03" type="number" step="0.01" value="${esc(prevR.A03_curr ?? '')}" placeholder="首次手動輸入" /></div>
-          <div class="field"><label>A03 本期讀數</label><input id="uCurrA03" type="number" step="0.01" /></div>
+          <div class="field"><label>A03 本期讀數（填私錶本期讀數）</label><input id="uCurrA03" type="number" step="0.01" /></div>
         </div>
         <div class="field"><label><input id="uResetA03" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A03 本期換錶</label></div>
         <div class="grid-2">
           <div class="field"><label>A04 上期讀數</label><input id="uPrevA04" type="number" step="0.01" value="${esc(prevR.A04_curr ?? '')}" placeholder="首次手動輸入" /></div>
-          <div class="field"><label>A04 本期讀數</label><input id="uCurrA04" type="number" step="0.01" /></div>
+          <div class="field"><label>A04 本期讀數（填私錶本期讀數）</label><input id="uCurrA04" type="number" step="0.01" /></div>
         </div>
         <div class="field"><label><input id="uResetA04" type="checkbox" style="width:auto; min-height:auto; margin-right:6px;" />A04 本期換錶</label></div>
         <div class="field"><label>房東貼補 A01 金額（預設 0，不可超過 A01 水費）</label><input id="uSubsidyA01" type="number" step="1" min="0" value="0" /></div>`;
@@ -3759,7 +3763,7 @@
       <div class="field"><label>繳費期限</label><input id="uDue" type="date" value="${addDays(todayTaipei(), 14)}" /></div>
       <div class="grid-2">
         <div class="field"><label>${isWater ? '水費' : '台電'}帳單總額（元）</label><input id="uBillAmt" type="number" step="1" min="1" /></div>
-        <div class="field"><label>${isWater ? '總錶' : '公錶'}度數</label><input id="uTotalUsage" type="number" step="0.01" min="0.01" /></div>
+        <div class="field"><label>${isWater ? '總錶' : '公錶'}本期用量（填帳單上的本期用量）</label><input id="uTotalUsage" type="number" step="0.01" min="0.01" /></div>
       </div>
       ${meterFields}
       <button id="btnUtilPreview" class="btn secondary">預覽計算結果</button>
@@ -4015,34 +4019,124 @@
   };
 
   window._exportUtilDetailImage = async (chargeId) => {
-    const [ch, cy] = await Promise.all([getById('utility_charges', chargeId), getById('utility_charges', chargeId).then((c) => c ? getById('utility_cycles', c.cycle_id) : null)]);
-    if (!ch || !cy) return alert('找不到水電明細。');
-    const canvas = document.createElement('canvas');
-    canvas.width = 720; canvas.height = 560;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 720, 560);
-    ctx.fillStyle = '#1e3a5f'; ctx.fillRect(0, 0, 720, 86);
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 30px sans-serif';
-    ctx.fillText(`水電費用明細單（${ch.unit_code}）`, 36, 54);
-    ctx.fillStyle = '#1c2430'; ctx.font = '24px sans-serif';
+    const ch = await getById('utility_charges', chargeId);
+    if (!ch) return alert('找不到水電明細。');
+    const [cy, allCharges] = await Promise.all([
+      getById('utility_cycles', ch.cycle_id),
+      getAll('utility_charges')
+    ]);
+    if (!cy) return alert('找不到水電期別資料。');
+
+    const cyCharges = allCharges
+      .filter((c) => c.cycle_id === cy.id && !c.voided_at)
+      .sort((a, b) => sortByCode(a.unit_code, b.unit_code));
+    const isDeducted = (ch.note || '').includes('扣除');
+    const isWater = ch.group_key === 'water';
+    const masterLabel = isWater ? '總錶' : '公錶';
+    const hasSubsidy = Number(ch.subsidy_amount || 0) > 0;
+
     const lines = [
       `項目：${UTIL_GROUP_LABEL[ch.group_key] || ch.group_key}`,
-      `期間：${toROC(ch.period_start)} ～ ${toROC(ch.period_end)}`,
-      `讀數：${ch.prev_reading ?? '—'} → ${ch.curr_reading ?? '—'}`,
-      `度數：${ch.usage_kwh} 度`,
-      `單價：${Number(ch.unit_price).toFixed(4)} 元／度`,
-      `原始金額：${fmtMoney(ch.raw_amount)}`,
-      `房東貼補：${fmtMoney(ch.subsidy_amount || 0)}`,
-      `應繳金額：${fmtMoney(ch.amount_due)}`,
-      `繳費期限：${toROC(ch.due_date)}`,
-      `收款方式：房客轉帳給管理員`
+      `期間：${toROC(ch.period_start)} ～ ${toROC(ch.period_end)}`
     ];
-    lines.forEach((line, idx) => { ctx.fillText(line, 40, 140 + idx * 38); });
-    const url = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `水電明細_${ch.unit_code}_${ch.period_end}.png`;
-    document.body.appendChild(a); a.click(); a.remove();
+
+    if (isDeducted) {
+      const deductedUnits = cyCharges.filter((c) => c.id !== ch.id);
+      lines.push(`帳單總額：${fmtMoney(cy.bill_amount)}`);
+      lines.push(`${masterLabel}本期用量：${cy.total_usage} 度`);
+      for (const du of deductedUnits) {
+        lines.push(`扣除 ${du.unit_code} 私錶：${du.prev_reading ?? '—'} → ${du.curr_reading ?? '—'}（${du.usage_kwh} 度）`);
+      }
+      const formulaParts = deductedUnits.map((du) => du.usage_kwh).join(' - ');
+      lines.push(`扣算公式：${cy.total_usage} - ${formulaParts} = ${ch.usage_kwh} 度`);
+    } else {
+      lines.push(`讀數：${ch.prev_reading ?? '—'} → ${ch.curr_reading ?? '—'}`);
+      lines.push(`本期度數：${ch.usage_kwh} 度`);
+    }
+
+    lines.push(`單價：${Number(ch.unit_price).toFixed(4)} 元／度`);
+
+    if (hasSubsidy) {
+      lines.push(`原始金額：${fmtMoney(ch.raw_amount)}`);
+      lines.push(`貼補：${fmtMoney(ch.subsidy_amount)}`);
+      lines.push(`應繳：${fmtMoney(ch.amount_due)}`);
+    } else {
+      lines.push(`應繳：${fmtMoney(ch.amount_due)}`);
+    }
+
+    lines.push(`繳費期限：${toROC(ch.due_date)}`);
+    lines.push(`收款方式：房客轉帳給管理員`);
+
+    const lineHeight = 40;
+    const canvasHeight = Math.max(520, 140 + lines.length * lineHeight + 36);
+    const canvas = document.createElement('canvas');
+    canvas.width = 760;
+    canvas.height = canvasHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#1e3a5f';
+    ctx.fillRect(0, 0, canvas.width, 86);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.fillText(`水電費用明細單（${ch.unit_code}）`, 36, 54);
+    ctx.fillStyle = '#1c2430';
+    ctx.font = '23px sans-serif';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, 36, 138 + idx * lineHeight);
+    });
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    const fileName = `水電明細_${ch.unit_code}_${ch.period_end}.png`;
+    const previewUrl = URL.createObjectURL(blob);
+    let canShareFile = false;
+    let shareFile = null;
+    try {
+      if (typeof File === 'function' && navigator.share && navigator.canShare) {
+        shareFile = new File([blob], fileName, { type: 'image/png' });
+        canShareFile = navigator.canShare({ files: [shareFile] });
+      }
+    } catch (_) {
+      canShareFile = false;
+    }
+
+    openModal(`明細圖片預覽｜${ch.unit_code}`, `
+      <div style="text-align:center; margin-bottom:12px;">
+        <img src="${previewUrl}" alt="${esc(fileName)}" style="width:100%; height:auto; border-radius:10px; border:1px solid var(--border); display:block;" />
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${canShareFile ? '<button id="btnUtilShareImg" class="btn">分享</button>' : ''}
+        <button id="btnUtilDownloadImg" class="btn ${canShareFile ? 'secondary' : ''}" style="margin-top:0;">下載</button>
+      </div>
+    `);
+
+    const btnShare = document.getElementById('btnUtilShareImg');
+    if (btnShare && shareFile) {
+      btnShare.onclick = async () => {
+        try {
+          await navigator.share({
+            files: [shareFile],
+            title: fileName
+          });
+        } catch (err) {
+          if (err && err.name !== 'AbortError') {
+            alert('分享失敗，請改用「下載」。');
+          }
+        }
+      };
+    }
+
+    const btnDownload = document.getElementById('btnUtilDownloadImg');
+    if (btnDownload) {
+      btnDownload.onclick = () => {
+        const a = document.createElement('a');
+        a.href = previewUrl;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      };
+    }
   };
 
   const _btnG1 = document.getElementById('btnNewElecG1');
